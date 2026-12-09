@@ -562,7 +562,7 @@ function render() {
   if (!USER) { root.innerHTML = authView(); return; }
   if (!D.loaded) { root.innerHTML = '<header class="road"><h1>Ma super app</h1><p><span class="spin"></span> Chargement de tes données…</p></header>'; return; }
   const h = location.hash.slice(1);
-  if (h !== 'data') { vid.pause(); if (V.view) { V.view = null; document.body.style.overflow = ''; } }
+  if (h !== 'data') { vid.pause(); if (V.view) { V.view = null; document.body.style.overflow = ''; } if (VKEY) lockData(); }
   if (h === 'data') return paintData(true);
   if (h === 'musique') { root.innerHTML = musicView(); scrollTo(0, 0); return; }
   if (h === 'calc') { root.innerHTML = calcView(); updCalc(); paintHist(); scrollTo(0, 0); return; }
