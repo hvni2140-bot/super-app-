@@ -179,7 +179,7 @@ function detail(st) {
   const extra = Object.keys(totals).filter(k => !D.errors.some(e => e.id === k));
   if (extra.length) { rec += '<div class="cat">Anciennes fautes</div>'; extra.forEach(k => { const t = totals[k], lv = last ? ((last.errors || {})[k] || 0) : 0; rec += '<span>' + esc(errLabel(k)) + '</span><span class="n' + (lv ? '' : ' z') + '">' + lv + '</span><span class="n">' + t + '</span>'; }); }
   const hist = L.slice().reverse().map(l => { const t = tot(l); const det = Object.entries(l.errors || {}).map(([k, v]) => { return esc(errLabel(k)) + (v > 1 ? ' ×' + v : ''); }).join(', ');
-    return '<div class="les"><span class="dt">' + fdate(l.date) + '</span><span class="grow"><b>' + (t ? plural(t, 'erreur') : 'Aucune erreur ✓') + '</b>' + (det ? '<br><span class="small muted">' + det + '</span>' : '') + (l.note ? '<br><span class="small">' + esc(l.note) + '</span>' : '') + '</span><button class="ghost small" data-a="dell" data-id="' + l.id + '" aria-label="Supprimer la leçon">✕</button></div>'; }).join('');
+    return '<div class="les"><span class="dt">' + fdate(l.date) + '</span><span class="grow"><b>' + (t ? plural(t, 'erreur') : 'Aucune erreur ✓') + '</b>' + (det ? '<br><span class="small muted">' + det + '</span>' : '') + (l.note ? '<br><span class="small">' + esc(l.note) + '</span>' : '') + '</span><a class="btn small" href="#recap-' + l.id + '" style="min-height:40px;padding:0 10px" aria-label="Récap">📝</a><button class="ghost small" data-a="dell" data-id="' + l.id + '" aria-label="Supprimer la leçon">✕</button></div>'; }).join('');
   return '<header class="road"><a class="back" href="#suivi">‹ Élèves</a><h1>' + esc(st.name) + '</h1>' + (st.phone ? '<p>' + esc(st.phone) + '</p>' : '') + '</header><main>' +
     (st.phone ? '<div class="card row"><span class="grow"><span class="muted small">Téléphone</span><br><b>' + esc(st.phone) + '</b></span><a class="btn" href="tel:' + esc(telHref(st.phone)) + '">📞 Appeler</a><a class="btn ghost" style="background:transparent;color:var(--ink);border:1px solid var(--line)" href="sms:' + esc(telHref(st.phone)) + '">💬 SMS</a></div>' : '') +
     '<div class="card hero"><div class="light">' + dots + '</div><div class="big">' + big + '</div><div class="stats"><div><span class="muted small">Leçons</span><b>' + s.n + '</b></div><div><span class="muted small">Erreurs dernière</span><b>' + (last ? tot(last) : '–') + '</b></div><div><span class="muted small">Série sans erreur</span><b>' + s.streak + '</b></div></div>' +
@@ -226,12 +226,83 @@ function dtile(id, big) {
   return '<button type="button" class="dt' + (big ? ' big' : '') + (c ? ' on' : '') + (lastTap === id ? ' flash' : '') + '" data-a="dtap" data-id="' + id + '"><i class="dic">' + icon(e) + '</i><span>' + esc(e.label) + '</span>' + (c ? '<b>' + c + '</b>' : '') + '</button>';
 }
 let newIcon = 'auto', editIcon = null;
+/* ---- Conseils et récap de leçon ---- */
+const TIP_RULES = [
+  ['telephone|portable', 'Le téléphone reste rangé pendant toute la conduite, même à l\'arrêt au feu.'],
+  ['ceinture', 'Boucle ta ceinture avant même de mettre le moteur en route.'],
+  ['frein a main', 'Pense au frein à main dès que tu t\'arrêtes, et vérifie qu\'il est desserré avant de partir.'],
+  ['stop', 'Au stop : arrêt complet des roues à la ligne, puis regarde à gauche, à droite et encore à gauche avant de repartir.'],
+  ['feu|panneau|signalisation', 'Lis la route de loin : repère les feux et panneaux tôt pour avoir le temps de ralentir.'],
+  ['pieton', 'Dès qu\'un piéton est près d\'un passage, ralentis et prépare-toi à t\'arrêter.'],
+  ['priorite', 'À l\'approche d\'une intersection, ralentis, cherche les panneaux et regarde à droite : en cas de doute, laisse passer.'],
+  ['retro|miroir', 'Prends l\'habitude de regarder tes rétroviseurs toutes les 5 à 8 secondes, et avant chaque freinage.'],
+  ['angle mort', 'Avant chaque changement de voie ou départ : rétroviseur, clignotant, puis coup d\'œil par-dessus l\'épaule.'],
+  ['controle|regard|observ', 'Rétroviseur intérieur, rétroviseur extérieur, angle mort : à chaque départ et avant chaque changement de direction.'],
+  ['clignot', 'Mets le clignotant assez tôt (environ 3 secondes avant), du bon côté, et vérifie qu\'il s\'éteint après.'],
+  ['rond', 'Dans le rond-point : cède le passage à ceux déjà engagés, choisis ta voie avant d\'entrer et mets le clignotant à droite avant ta sortie.'],
+  ['depass', 'Avant de dépasser : assez d\'espace et de visibilité, rétroviseurs, clignotant, puis rabats-toi seulement quand tu vois le véhicule dans ton rétroviseur intérieur.'],
+  ['trop vite|vitesse|exces|rapide', 'Surveille ton compteur régulièrement et adapte ta vitesse aux panneaux, à la météo et à la circulation.'],
+  ['lent|hesit', 'Garde une allure fluide : quand la voie est libre et que tu as vérifié, avance avec décision.'],
+  ['trottoir', 'Regarde loin devant dans la direction où tu veux aller, pas le trottoir : la voiture suit ton regard.'],
+  ['distance|trop pres|espace', 'Garde au moins 2 secondes avec le véhicule devant toi (compte « mille un, mille deux » quand il passe un repère).'],
+  ['marche arriere|recul|creneau|garer|stationn|manoeuvre', 'En manœuvre : très lentement, avec l\'embrayage, et en regardant tout autour de toi.'],
+  ['calage|cale|moteur', 'Relâche l\'embrayage doucement jusqu\'au point de patinage, puis accélère légèrement.'],
+  ['rapport|boite|vitesse engagee', 'Écoute le moteur : passe la vitesse supérieure quand il monte dans les tours, rétrograde avant les virages et les arrêts.'],
+  ['pedale|embray|accel|frein', 'Pose bien le talon au sol et dose les pédales en douceur, sans à-coups.'],
+  ['volant|trajectoire', 'Tiens le volant à 9 h 15 avec les deux mains et regarde loin pour garder une trajectoire stable.'],
+  ['ligne|voie|position|placement', 'Reste bien au centre de ta voie et respecte les lignes continues : on ne les touche jamais.'],
+  ['tourne|virage|direction', 'Prépare ton changement de direction tôt : rétroviseur, clignotant, placement, puis ralentis avant de tourner.'],
+  ['collision|choc|sortie de route|accident', 'Anticipe : regarde loin devant et sur les côtés pour repérer les dangers avant qu\'ils arrivent.']];
+function autoTip(e) { for (const t of [norm(e.label), norm(e.cat)]) for (const [k, s] of TIP_RULES) if (new RegExp(k).test(t)) return s; return ''; }
+const tipOf = e => (e.tip && e.tip.trim()) || autoTip(e);
+function firstName(n) { const w = String(n).trim().split(/\s+/); const f = w.filter(x => x !== x.toUpperCase()); return f.length ? f.join(' ') : (w.length > 1 ? w.slice(1).join(' ') : w[0]); }
+function buildRecap(st, l) {
+  const L = lessonsOf(st.id), idx = L.findIndex(x => x.id === l.id), prev = idx > 0 ? L[idx - 1] : null, t = tot(l), name = firstName(st.name);
+  const lines = ['Récap de ta leçon de conduite du ' + fdate(l.date), '', 'Ia ora na ' + name + ' 👋', ''];
+  if (l.note && l.note.trim()) lines.push('📝 Résumé de ton moniteur :', l.note.trim(), '');
+  const errs = Object.entries(l.errors || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  if (!errs.length) lines.push('✅ Aucune faute relevée pendant cette leçon. Bravo, continue comme ça !', '');
+  else {
+    lines.push('⚠️ Fautes relevées (' + t + ') :');
+    errs.forEach(([k, v]) => { const e = D.errors.find(x => x.id === k) || LEGACY_ERRORS.find(x => x.id === k) || { label: errLabel(k), cat: '' }; lines.push('• ' + errLabel(k) + (v > 1 ? ' (×' + v + ')' : '')); const tip = tipOf(e); if (tip) lines.push('   👉 ' + tip); });
+    lines.push('');
+  }
+  if (prev) {
+    const pt = tot(prev);
+    if (t < pt) lines.push('📈 Progrès : ' + (pt - t) + ' faute' + (pt - t > 1 ? 's' : '') + ' de moins que la leçon précédente (' + pt + ' → ' + t + ').');
+    else if (t > pt) lines.push('📉 ' + (t - pt) + ' faute' + (t - pt > 1 ? 's' : '') + ' de plus que la leçon précédente (' + pt + ' → ' + t + '). On garde le cap !');
+    else lines.push('➖ Autant de fautes que la leçon précédente (' + t + ').');
+    const fixed = Object.keys(prev.errors || {}).filter(k => (prev.errors[k] || 0) > 0 && !((l.errors || {})[k] > 0));
+    if (fixed.length) lines.push('👍 Plus de faute sur : ' + fixed.map(errLabel).join(', ') + '.');
+    lines.push('');
+  }
+  const recent = L.slice(Math.max(0, idx - 2), idx + 1), rc = {};
+  recent.forEach(x => Object.entries(x.errors || {}).forEach(([k, v]) => { if (v > 0) rc[k] = (rc[k] || 0) + 1; }));
+  const recurring = Object.keys(rc).filter(k => rc[k] >= 2);
+  if (recurring.length) lines.push('🎯 À travailler en priorité (revient souvent) : ' + recurring.map(errLabel).join(', ') + '.', '');
+  let k = 0; for (let i = idx; i >= 0; i--) { if (tot(L[i]) === 0) k++; else break; }
+  if (k >= D.ready) lines.push('🏁 Objectif examen : ' + D.ready + ' leçons d\'affilée sans faute, c\'est atteint ! Tu es prêt(e) pour l\'examen.');
+  else lines.push('🏁 Objectif examen : ' + D.ready + ' leçons d\'affilée sans faute (tu en es à ' + k + '/' + D.ready + ').');
+  lines.push('', 'Mauruuru et à la prochaine leçon !', 'Ton moniteur — Auto-école CMR');
+  return lines.join('\n');
+}
+function recapView(l) {
+  const st = stu(l.student_id); if (!st) return list();
+  return '<header class="road"><a class="back" href="#eleve-' + st.id + '">‹ ' + esc(st.name) + '</a><h1>Récap de la leçon</h1><p>' + fdate(l.date) + '</p></header><main>' +
+    '<p class="muted small">Le récap est prêt. Tu peux le modifier ici avant de l\'envoyer.</p>' +
+    '<textarea id="recapT" rows="18" style="font-size:15px;line-height:1.45">' + esc(buildRecap(st, l)) + '</textarea>' +
+    '<div class="row" style="margin-top:12px"><button type="button" class="pri grow" data-a="rcopy">📋 Copier</button>' +
+    (st.phone ? '<button type="button" class="grow" data-a="rsms" data-id="' + esc(telHref(st.phone)) + '">💬 Envoyer par SMS</button>' : '') + '</div>' +
+    (st.phone ? '' : '<p class="muted small">Ajoute le numéro de l\'élève dans sa fiche pour pouvoir lui envoyer le récap par SMS.</p>') +
+    '<a class="btn" href="#eleve-' + st.id + '" style="width:100%;margin-top:12px;background:transparent;color:var(--ink);border:1px solid var(--line)">Retour à la fiche</a></main>';
+}
 function faultEditor(e, cats) {
   return '<form id="faultE" data-id="' + e.id + '" class="card" style="display:grid;gap:10px;background:var(--soft);margin:4px 0 12px">' +
     '<label class="small muted" for="eLabel">Nom de la faute</label><input id="eLabel" maxlength="60" value="' + esc(e.label) + '" required>' +
     '<label class="small muted" for="eCat">Catégorie</label><select id="eCat">' + cats.map(c => '<option' + (c === e.cat ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '<option value="__new">+ Nouvelle catégorie…</option></select>' +
     '<input id="eNewCat" maxlength="40" placeholder="Nom de la nouvelle catégorie" hidden>' +
     '<span class="small muted">Icône</span>' + iconPicker(editIcon || e.icon || 'auto', 'eicon', e.id) +
+    '<label class="small muted" for="eTip">Conseil donné dans le récap</label><textarea id="eTip" rows="3" placeholder="' + esc(autoTip(e) || 'Ex. : regarde loin devant…') + '">' + esc(e.tip || '') + '</textarea><span class="small muted">Laisse vide pour utiliser le conseil proposé (en gris).</span>' +
     '<div class="row"><button class="pri grow" type="submit">Enregistrer</button><button type="button" class="ghost" data-a="iedit" data-id="' + e.id + '">Annuler</button></div></form>';
 }
 function faultsView() {
@@ -241,6 +312,7 @@ function faultsView() {
     '<label class="small muted" for="fCat">Catégorie</label><select id="fCat">' + cats.map(c => '<option>' + esc(c) + '</option>').join('') + '<option value="__new"' + (cats.length ? '' : ' selected') + '>+ Nouvelle catégorie…</option></select>' +
     '<input id="fNewCat" maxlength="40" placeholder="Nom de la nouvelle catégorie"' + (cats.length ? ' hidden' : '') + '>' +
     '<span class="small muted">Icône</span>' + iconPicker(newIcon, 'ficon') +
+    '<label class="small muted" for="fTip">Conseil pour le récap (facultatif)</label><textarea id="fTip" rows="2" placeholder="Laisse vide : un conseil sera proposé automatiquement"></textarea>' +
     '<label class="row" style="gap:8px;flex-wrap:nowrap"><input type="checkbox" id="fQuick" style="width:24px;min-height:24px"><span>Ajouter aussi aux boutons du mode conduite</span></label>' +
     '<button class="pri" type="submit">Ajouter à la liste</button></form>' +
     '<h2>Mes fautes ajoutées</h2><div class="card">' + (mine.length ? mine.map(e => '<div class="les"><button type="button" class="ghost eicb" data-a="iedit" data-id="' + e.id + '" aria-label="Changer l\'icône">' + icon(e) + '</button><span class="grow"><b>' + esc(e.label) + '</b><br><span class="small muted">' + esc(e.cat) + '</span></span><button type="button" class="ghost small" data-a="iedit" data-id="' + e.id + '" aria-label="Modifier">✎</button><button type="button" class="ghost small" data-a="fdel" data-id="' + e.id + '" aria-label="Supprimer">✕</button></div>' + (iconEdit === e.id ? faultEditor(e, cats) : '')).join('') : '<p class="muted" style="margin:0">Aucune pour l\'instant.</p>') + '</div>' +
@@ -278,7 +350,7 @@ function lessonView(st) {
   const t = tot({ errors: draft.err });
   return '<header class="road"><a class="back" href="#eleve-' + st.id + '">‹ ' + esc(st.name) + '</a><h1>Nouvelle leçon</h1><p>Touche une erreur pour la cocher, + / − pour le nombre de fois</p></header><main>' +
     '<div class="card"><label class="small muted">Date de la leçon</label><input type="date" id="ldate" value="' + esc(draft.date) + '"></div>' + h +
-    '<label class="small muted" style="display:block;margin-top:16px">Remarque (facultatif)</label><textarea id="lnote" rows="2">' + esc(draft.note) + '</textarea>' +
+    '<label class="small muted" style="display:block;margin-top:16px" for="lnote">Résumé de la leçon (ce qui s\'est passé, points forts, à revoir) : il sera repris dans le récap</label><textarea id="lnote" rows="4" placeholder="Ex. : Bonne leçon en ville. Rond-points mieux maîtrisés, mais encore des oublis de clignotant.">' + esc(draft.note) + '</textarea>' +
     '<div class="bar row"><span class="grow"><b>' + (t ? plural(t, 'erreur') : 'Aucune erreur') + '</b></span><button class="pri" data-a="savel">Enregistrer la leçon</button></div></main>';
 }
 async function importOld(txt) {
@@ -793,6 +865,7 @@ function render() {
   else if (h === 'suivi') v = list();
   else if (h.startsWith('eleve-')) { const st = stu(h.slice(6)); v = st ? detail(st) : list(); }
   else if (h.startsWith('lecon-')) { const st = stu(h.slice(6)); v = st ? lessonView(st) : list(); }
+  else if (h.startsWith('recap-')) { const l = D.lessons.find(x => x.id === h.slice(6)); v = l ? recapView(l) : list(); }
   else if (h.startsWith('conduite-')) { const st = stu(h.slice(9)); if (st) { document.body.classList.add('drivemode'); root.innerHTML = driveView(st); keepAwake(true); clearInterval(driveTimer); driveTimer = setInterval(() => { const el = $('dtime'); if (el) el.textContent = dtime(); }, 1000); return; } v = list(); }
   else v = home();
   root.innerHTML = v; scrollTo(0, 0);
@@ -817,6 +890,7 @@ root.addEventListener('submit', async e => {
       if (D.errors.some(x => x !== er && x.label.toLowerCase() === label.toLowerCase())) { toast('Une autre faute porte déjà ce nom'); return; }
       const moved = cat !== er.cat; er.label = label; er.cat = cat;
       if (editIcon) { if (editIcon === 'auto') delete er.icon; else er.icon = editIcon; }
+      const tip = $('eTip').value.trim(); if (tip) er.tip = tip; else delete er.tip;
       if (moved) { D.errors = D.errors.filter(x => x !== er); const i = D.errors.map(x => x.cat).lastIndexOf(cat); if (i >= 0) D.errors.splice(i + 1, 0, er); else D.errors.push(er); }
       iconEdit = null; editIcon = null; await saveQuick(); toast('Faute modifiée ✓'); render(); return;
     }
@@ -824,7 +898,7 @@ root.addEventListener('submit', async e => {
       const label = $('fLabel').value.trim(); let cat = $('fCat').value; if (cat === '__new') cat = $('fNewCat').value.trim();
       if (!label) return; if (!cat) { toast('Donne un nom à la nouvelle catégorie'); return; }
       if (D.errors.some(x => x.label.toLowerCase() === label.toLowerCase())) { toast('Cette faute existe déjà'); return; }
-      const er = { id: 'c' + Date.now().toString(36), cat, label, c: true }; if (newIcon !== 'auto') er.icon = newIcon; newIcon = 'auto';
+      const er = { id: 'c' + Date.now().toString(36), cat, label, c: true }; if (newIcon !== 'auto') er.icon = newIcon; const ftip = $('fTip').value.trim(); if (ftip) er.tip = ftip; newIcon = 'auto';
       const pin = pinnedIds(); if ($('fQuick').checked) { if (pin.length >= MAXQ) toast(MAXQ + ' boutons maximum : non ajoutée aux boutons'); else er.q = pin.length + 1; }
       const i = D.errors.map(x => x.cat).lastIndexOf(cat); if (i >= 0) D.errors.splice(i + 1, 0, er); else D.errors.push(er);
       await saveQuick(); toast('« ' + label + ' » ajoutée ✓'); render(); return;
@@ -854,6 +928,8 @@ root.addEventListener('click', async e => {
       else { if (pin.length >= MAXQ) { toast(MAXQ + ' maximum : retire d\'abord une faute'); return; } er.q = pin.length + 1; }
       const y = scrollY; render(); scrollTo(0, y); saveQuick(); return; }
     if (a === 'ficon') { newIcon = b.dataset.i; document.querySelectorAll('#faultF .ipick button').forEach(x => x.classList.toggle('on', x === b)); return; }
+    if (a === 'rcopy') { const txt = $('recapT').value; try { await navigator.clipboard.writeText(txt); toast('Récap copié ✓'); } catch (err) { $('recapT').select(); toast('Sélectionne le texte puis Copier'); } return; }
+    if (a === 'rsms') { location.href = 'sms:' + id + '&body=' + encodeURIComponent($('recapT').value); return; }
     if (a === 'eicon') { editIcon = b.dataset.i; document.querySelectorAll('#faultE .ipick button').forEach(x => x.classList.toggle('on', x === b)); return; }
     if (a === 'iedit') { iconEdit = iconEdit === id ? null : id; editIcon = null; const y = scrollY; render(); scrollTo(0, y); return; }
     if (a === 'iset') { const er = D.errors.find(x => x.id === id); if (er) { if (b.dataset.i === 'auto') delete er.icon; else er.icon = b.dataset.i; await saveQuick(); } iconEdit = null; const y = scrollY; render(); scrollTo(0, y); return; }
@@ -865,7 +941,7 @@ root.addEventListener('click', async e => {
     if (a === 'dmore') { driveMore = !driveMore; render(); return; }
     if (a === 'dend' && st) { go('lecon-' + st.id); return; }
     if (a === 'tog' || a === 'inc' || a === 'dec') { const c = draft.err[id] || 0, n = a === 'inc' ? c + 1 : a === 'dec' ? Math.max(0, c - 1) : (c ? 0 : 1); if (n) draft.err[id] = n; else delete draft.err[id]; saveDraft(); const y = scrollY; render(); scrollTo(0, y); return; }
-    if (a === 'savel' && st) { b.disabled = true; const row = await q(sb.from('lessons').insert({ student_id: st.id, date: draft.date || today(), errors: { ...draft.err }, note: draft.note.trim() }).select().single()); D.lessons.push(row); D.lessons.sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : 0); clearDraft(); toast('Leçon enregistrée'); go('eleve-' + st.id); return; }
+    if (a === 'savel' && st) { b.disabled = true; const row = await q(sb.from('lessons').insert({ student_id: st.id, date: draft.date || today(), errors: { ...draft.err }, note: draft.note.trim() }).select().single()); D.lessons.push(row); D.lessons.sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : 0); clearDraft(); toast('Leçon enregistrée'); go('recap-' + row.id); return; }
     if (a === 'dell' && st) { if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = 'Supprimer ?'; b.classList.add('danger'); return; } await q(sb.from('lessons').delete().eq('id', id)); D.lessons = D.lessons.filter(l => l.id !== id); toast('Leçon supprimée'); render(); return; }
     if (a === 'dels' && st) { if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = 'Toucher encore pour confirmer'; return; } await q(sb.from('students').delete().eq('id', st.id)); D.students = D.students.filter(s => s.id !== st.id); D.lessons = D.lessons.filter(l => l.student_id !== st.id); toast('Élève supprimé'); go('suivi'); return; }
   } catch (err) { b.disabled = false; fail(err); }
