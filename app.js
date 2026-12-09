@@ -173,13 +173,51 @@ function detail(st) {
   return '<header class="road"><a class="back" href="#suivi">‹ Élèves</a><h1>' + esc(st.name) + '</h1>' + (st.phone ? '<p>' + esc(st.phone) + '</p>' : '') + '</header><main>' +
     (st.phone ? '<div class="card row"><span class="grow"><span class="muted small">Téléphone</span><br><b>' + esc(st.phone) + '</b></span><a class="btn" href="tel:' + esc(telHref(st.phone)) + '">📞 Appeler</a><a class="btn ghost" style="background:transparent;color:var(--ink);border:1px solid var(--line)" href="sms:' + esc(telHref(st.phone)) + '">💬 SMS</a></div>' : '') +
     '<div class="card hero"><div class="light">' + dots + '</div><div class="big">' + big + '</div><div class="stats"><div><span class="muted small">Leçons</span><b>' + s.n + '</b></div><div><span class="muted small">Erreurs dernière</span><b>' + (last ? tot(last) : '–') + '</b></div><div><span class="muted small">Série sans erreur</span><b>' + s.streak + '</b></div></div>' +
-    '<a class="btn pri" href="#lecon-' + st.id + '">+ Nouvelle leçon</a></div>' +
+    '<a class="btn pri" href="#conduite-' + st.id + '">🚗 ' + (hasDraft(st) ? 'Reprendre la leçon en cours' : 'Démarrer une leçon (mode conduite)') + '</a><a class="btn" href="#lecon-' + st.id + '">' + (hasDraft(st) ? '✎ Voir / terminer la leçon en cours' : '+ Saisir une leçon après coup') + '</a></div>' +
     '<h2>Récap des erreurs</h2><div class="card rec">' + rec + '</div><h2>Historique des leçons</h2><div class="card">' + (hist || '<p class="muted" style="margin:0">Aucune leçon enregistrée.</p>') + '</div>' +
     '<details class="card"><summary style="cursor:pointer;font-weight:700">Modifier l\'élève</summary><form id="renF" style="margin-top:12px;display:grid;gap:10px"><label class="small muted" for="ren">Nom</label><input id="ren" value="' + esc(st.name) + '" maxlength="60"><label class="small muted" for="renPhone">Téléphone</label><input id="renPhone" type="tel" value="' + esc(st.phone || '') + '" maxlength="30"><button type="submit">Enregistrer</button></form><button class="danger" data-a="dels" style="margin-top:12px">Supprimer cet élève</button></details></main>';
 }
 let draft = null;
+const DKEY = 'cmr-draft';
+function getDraft(st) {
+  if (draft && draft.sid === st.id) return draft;
+  try { const d = JSON.parse(localStorage.getItem(DKEY) || 'null'); if (d && d.sid === st.id) { draft = d; draft.log = draft.log || []; return draft; } } catch (e) {}
+  draft = { sid: st.id, date: today(), err: {}, note: '', log: [], start: null }; return draft;
+}
+function saveDraft() { try { localStorage.setItem(DKEY, JSON.stringify(draft)); } catch (e) {} }
+function hasDraft(st) { try { const d = JSON.parse(localStorage.getItem(DKEY) || 'null'); return !!(d && d.sid === st.id && (Object.keys(d.err || {}).length || d.start)); } catch (e) { return false; } }
+function clearDraft() { draft = null; try { localStorage.removeItem(DKEY); } catch (e) {} }
+
+/* ---- Mode conduite : gros boutons, un appui = +1 ---- */
+const DRIVE_DEFAULT = ['f5', 'f8', 'f2', 'f16', 'f21', 'f19', 'f12', 'f33'];
+let driveMore = false, driveTimer = null, wakeLock = null, lastTap = null, actx = null;
+function topErrors() {
+  const c = {}; D.lessons.forEach(l => Object.entries(l.errors || {}).forEach(([k, v]) => c[k] = (c[k] || 0) + v));
+  const ids = D.errors.map(e => e.id), used = Object.keys(c).filter(k => ids.includes(k)).sort((a, b) => c[b] - c[a]);
+  const out = used.slice(0, 8); for (const d of DRIVE_DEFAULT.concat(ids)) { if (out.length >= 8) break; if (!out.includes(d) && ids.includes(d)) out.push(d); }
+  return out;
+}
+function beep() { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = 880; g.gain.value = .15; o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + .08); } catch (e) {} if (navigator.vibrate) navigator.vibrate(40); }
+async function keepAwake(on) { try { if (on && 'wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => wakeLock = null); } else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; } } catch (e) {} }
+function dtime() { const d = draft; if (!d || !d.start) return '0:00'; const s = Math.floor((Date.now() - d.start) / 1000); return Math.floor(s / 60) + ':' + pad(s % 60); }
+function dtile(id, big) {
+  const e = D.errors.find(x => x.id === id); if (!e) return ''; const c = draft.err[id] || 0;
+  return '<button type="button" class="dt' + (big ? ' big' : '') + (c ? ' on' : '') + (lastTap === id ? ' flash' : '') + '" data-a="dtap" data-id="' + id + '"><span>' + esc(e.label) + '</span>' + (c ? '<b>' + c + '</b>' : '') + '</button>';
+}
+function driveView(st) {
+  const d = getDraft(st); if (!d.start) { d.start = Date.now(); saveDraft(); }
+  const top = topErrors(), t = tot({ errors: d.err });
+  let more = '';
+  if (driveMore) { let cat = ''; D.errors.filter(e => !top.includes(e.id)).forEach(e => { if (e.cat !== cat) { cat = e.cat; more += '<div class="dcat">' + esc(cat) + '</div>'; } more += dtile(e.id, false); }); }
+  return '<div class="drive"><div class="dhead"><a class="back" href="#eleve-' + st.id + '">‹ Quitter</a><b class="grow">' + esc(st.name) + '</b><span id="dtime">' + dtime() + '</span></div>' +
+    '<div class="dtot">' + (t ? plural(t, 'faute') : 'Aucune faute') + '</div>' +
+    '<div class="dgrid">' + top.map(id => dtile(id, true)).join('') + '</div>' +
+    '<button type="button" class="dmore" data-a="dmore">' + (driveMore ? '▲ Masquer les autres fautes' : '▼ Autres fautes (' + (D.errors.length - top.length) + ')') + '</button>' +
+    (driveMore ? '<div class="dgrid small">' + more + '</div>' : '') +
+    '<div class="dbar"><button type="button" class="dundo" data-a="dundo"' + (d.log.length ? '' : ' disabled') + '>↶ Annuler</button><button type="button" class="pri" data-a="dend">Terminer</button></div></div>';
+}
 function lessonView(st) {
-  if (!draft || draft.sid !== st.id) draft = { sid: st.id, date: today(), err: {}, note: '' };
+  getDraft(st);
   let cat = '', h = '';
   D.errors.forEach(e => { if (e.cat !== cat) { cat = e.cat; h += '<h2 style="font-size:16px;margin:16px 0 8px">' + esc(cat) + '</h2>'; } const c = draft.err[e.id] || 0;
     h += '<div class="err' + (c ? ' on' : '') + '"><button type="button" class="lb" data-a="tog" data-id="' + e.id + '">' + esc(e.label) + '</button><span class="cnt"><button type="button" class="ghost" data-a="dec" data-id="' + e.id + '" aria-label="Moins">−</button><output>' + c + '</output><button type="button" class="ghost" data-a="inc" data-id="' + e.id + '" aria-label="Plus">+</button></span></div>'; });
@@ -608,6 +646,7 @@ function render() {
   if (!USER) { root.innerHTML = authView(); return; }
   if (!D.loaded) { root.innerHTML = '<header class="road"><h1>Ma super app</h1><p><span class="spin"></span> Chargement de tes données…</p></header>'; return; }
   const h = location.hash.slice(1);
+  if (!h.startsWith('conduite-')) { document.body.classList.remove('drivemode'); clearInterval(driveTimer); keepAwake(false); lastTap = null; }
   if (h !== 'data') { vid.pause(); if (V.view) { V.view = null; document.body.style.overflow = ''; } if (VKEY) lockData(); }
   if (h === 'data') return paintData(true);
   if (h === 'musique') { root.innerHTML = musicView(); scrollTo(0, 0); return; }
@@ -616,10 +655,11 @@ function render() {
   if (h === 'suivi') v = list();
   else if (h.startsWith('eleve-')) { const st = stu(h.slice(6)); v = st ? detail(st) : list(); }
   else if (h.startsWith('lecon-')) { const st = stu(h.slice(6)); v = st ? lessonView(st) : list(); }
+  else if (h.startsWith('conduite-')) { const st = stu(h.slice(9)); if (st) { document.body.classList.add('drivemode'); root.innerHTML = driveView(st); keepAwake(true); clearInterval(driveTimer); driveTimer = setInterval(() => { const el = $('dtime'); if (el) el.textContent = dtime(); }, 1000); return; } v = list(); }
   else v = home();
   root.innerHTML = v; scrollTo(0, 0);
 }
-const curStudent = () => stu(location.hash.slice(1).replace(/^(eleve|lecon)-/, ''));
+const curStudent = () => stu(location.hash.slice(1).replace(/^(eleve|lecon|conduite)-/, ''));
 
 /* ================= Événements ================= */
 root.addEventListener('submit', async e => {
@@ -651,16 +691,20 @@ root.addEventListener('click', async e => {
     if (a === 'authmode') { authMode = authMode === 'in' ? 'up' : 'in'; render(); return; }
     if (a === 'logout') { await sb.auth.signOut(); return; }
     if (a === 'import') { importOld($('impT').value); return; }
-    if (a === 'tog' || a === 'inc' || a === 'dec') { const c = draft.err[id] || 0, n = a === 'inc' ? c + 1 : a === 'dec' ? Math.max(0, c - 1) : (c ? 0 : 1); if (n) draft.err[id] = n; else delete draft.err[id]; const y = scrollY; render(); scrollTo(0, y); return; }
-    if (a === 'savel' && st) { b.disabled = true; const row = await q(sb.from('lessons').insert({ student_id: st.id, date: draft.date || today(), errors: { ...draft.err }, note: draft.note.trim() }).select().single()); D.lessons.push(row); D.lessons.sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : 0); draft = null; toast('Leçon enregistrée'); go('eleve-' + st.id); return; }
+    if (a === 'dtap') { draft.err[id] = (draft.err[id] || 0) + 1; draft.log.push(id); lastTap = id; saveDraft(); beep(); const y = scrollY; render(); scrollTo(0, y); setTimeout(() => { lastTap = null; }, 400); return; }
+    if (a === 'dundo') { const k = draft.log.pop(); if (k && draft.err[k]) { draft.err[k]--; if (!draft.err[k]) delete draft.err[k]; } saveDraft(); toast('Dernière faute annulée'); const y = scrollY; render(); scrollTo(0, y); return; }
+    if (a === 'dmore') { driveMore = !driveMore; render(); return; }
+    if (a === 'dend' && st) { go('lecon-' + st.id); return; }
+    if (a === 'tog' || a === 'inc' || a === 'dec') { const c = draft.err[id] || 0, n = a === 'inc' ? c + 1 : a === 'dec' ? Math.max(0, c - 1) : (c ? 0 : 1); if (n) draft.err[id] = n; else delete draft.err[id]; saveDraft(); const y = scrollY; render(); scrollTo(0, y); return; }
+    if (a === 'savel' && st) { b.disabled = true; const row = await q(sb.from('lessons').insert({ student_id: st.id, date: draft.date || today(), errors: { ...draft.err }, note: draft.note.trim() }).select().single()); D.lessons.push(row); D.lessons.sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : 0); clearDraft(); toast('Leçon enregistrée'); go('eleve-' + st.id); return; }
     if (a === 'dell' && st) { if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = 'Supprimer ?'; b.classList.add('danger'); return; } await q(sb.from('lessons').delete().eq('id', id)); D.lessons = D.lessons.filter(l => l.id !== id); toast('Leçon supprimée'); render(); return; }
     if (a === 'dels' && st) { if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = 'Toucher encore pour confirmer'; return; } await q(sb.from('students').delete().eq('id', st.id)); D.students = D.students.filter(s => s.id !== st.id); D.lessons = D.lessons.filter(l => l.student_id !== st.id); toast('Élève supprimé'); go('suivi'); return; }
   } catch (err) { b.disabled = false; fail(err); }
 });
 root.addEventListener('input', e => {
   if (e.target.id === 'q') { const v = e.target.value.toLowerCase(); document.querySelectorAll('#lst .stu').forEach(r => r.style.display = r.textContent.toLowerCase().includes(v) ? '' : 'none'); }
-  if (e.target.id === 'ldate' && draft) draft.date = e.target.value;
-  if (e.target.id === 'lnote' && draft) draft.note = e.target.value;
+  if (e.target.id === 'ldate' && draft) { draft.date = e.target.value; saveDraft(); }
+  if (e.target.id === 'lnote' && draft) { draft.note = e.target.value; saveDraft(); }
 });
 root.addEventListener('change', async e => {
   const t = e.target;
