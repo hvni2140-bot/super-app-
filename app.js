@@ -491,7 +491,7 @@ let vUrl = null, pUrl = null;
 const THUMBS = {}; // id -> object URL (miniatures déchiffrées)
 vid.addEventListener('play', () => { if (!au.paused) au.pause(); }); au.addEventListener('play', () => { if (!vid.paused) vid.pause(); });
 vid.addEventListener('ended', () => { if (V.repeat === 'one') { vid.currentTime = 0; vid.play().catch(() => {}); } else if (V.qi + 1 < V.queue.length) vPlayAt(V.qi + 1); else if (V.repeat === 'all') vPlayAt(0); });
-function lockData() { VKEY = null; V.view = null; vid.pause(); vid.removeAttribute('src'); V.qi = -1; V.queue = []; document.body.style.overflow = ''; for (const k in NAMES) delete NAMES[k]; for (const k in THUMBS) { URL.revokeObjectURL(THUMBS[k]); delete THUMBS[k]; } }
+function lockData() { VKEY = null; V.sel = null; V.view = null; vid.pause(); vid.removeAttribute('src'); V.qi = -1; V.queue = []; document.body.style.overflow = ''; for (const k in NAMES) delete NAMES[k]; for (const k in THUMBS) { URL.revokeObjectURL(THUMBS[k]); delete THUMBS[k]; } }
 let picking = false;
 document.addEventListener('click', e => { if (e.target && /^(vfile|pfile|mfile)$/.test(e.target.id)) { picking = true; const off = () => setTimeout(() => { picking = false; }, 1500); window.addEventListener('focus', off, { once: true }); } }, true);
 document.addEventListener('visibilitychange', () => { if (document.hidden && VKEY && !picking) { lockData(); if (location.hash === '#data') paintData(true); } });
@@ -520,8 +520,31 @@ async function unlock(pw, pw2) {
   } catch (e) { fail(e, 'Impossible'); }
 }
 /* grille vidéo + miniatures */
+function selBar(kind, total) {
+  if (!total) return '';
+  if (!V.sel) return '<div class="row" style="justify-content:flex-end;margin:-4px 0 10px"><button type="button" class="ghost" data-v="selstart" data-id="' + kind + '">☑︎ Sélectionner</button></div>';
+  const n = V.sel.size, w = kind === 'photo' ? 'photo' : 'vidéo';
+  return '<div class="selbar"><b class="grow">' + (n ? plural(n, w + ' sélectionnée', w + 's sélectionnées') : 'Touche pour sélectionner') + '</b><button type="button" class="ghost" data-v="selall">' + (n === total ? 'Aucune' : 'Tout') + '</button><button type="button" class="danger" data-v="seldel"' + (n ? '' : ' disabled') + '>Supprimer' + (n ? ' (' + n + ')' : '') + '</button><button type="button" class="ghost" data-v="selcancel">Annuler</button></div>';
+}
+async function deleteMany(ids) {
+  const ms = D.media.filter(m => ids.includes(m.id)); if (!ms.length) return;
+  BUSY++; toast('Suppression de ' + ms.length + '…', 60000);
+  try {
+    const paths = []; ms.forEach(m => { paths.push(m.path); if (m.thumb_path) paths.push(m.thumb_path); });
+    for (let i = 0; i < paths.length; i += 100) await q(sb.storage.from(BUCKET).remove(paths.slice(i, i + 100)));
+    await q(sb.from('media').delete().in('id', ms.map(m => m.id)));
+    D.media = D.media.filter(m => !ids.includes(m.id));
+    for (const l of D.lists.filter(l => l.item_ids.some(x => ids.includes(x)))) { l.item_ids = l.item_ids.filter(x => !ids.includes(x)); await saveListItems(l); }
+    ids.forEach(id => { if (THUMBS[id]) { URL.revokeObjectURL(THUMBS[id]); delete THUMBS[id]; } });
+    if (ids.includes(V.queue[V.qi])) { vid.pause(); vid.removeAttribute('src'); V.qi = -1; V.queue = []; }
+    toast(plural(ms.length, 'fichier supprimé', 'fichiers supprimés'));
+  } catch (e) { fail(e, 'Suppression impossible'); try { await loadAll(); } catch (x) {} }
+  finally { BUSY--; }
+}
 function vgrid(ids, ctx, cur) {
+  const selMode = V.sel && ctx === 'all';
   return '<div class="pgrid vgrid">' + ids.map(id => { const m = D.media.find(x => x.id === id); if (!m) return '';
+    if (selMode) { const on = V.sel.has(id); return '<div class="vt' + (on ? ' sel' : '') + '"><button type="button" class="vtimg" data-v="sel" data-id="' + id + '" aria-pressed="' + on + '">' + (m.thumb_path ? '<img data-th="' + id + '" src="' + (THUMBS[id] || PIX) + '" alt="">' : '') + '<span class="vname">' + esc(mname(m)) + '</span><span class="chk">' + (on ? '✓' : '') + '</span></button></div>'; }
     return '<div class="vt' + (cur === id ? ' cur' : '') + '"><button type="button" class="vtimg" data-v="play" data-id="' + id + '" data-ctx="' + ctx + '" aria-label="Lire ' + esc(mname(m)) + '">' + (m.thumb_path ? '<img data-th="' + id + '" src="' + (THUMBS[id] || PIX) + '" alt="">' : '') + '<span class="vplay">' + (cur === id ? '♪' : '▶') + '</span><span class="vname">' + esc(mname(m)) + '</span></button><button type="button" class="vtm" data-v="vmenu" data-id="' + id + '" data-ctx="' + ctx + '" aria-label="Options">⋯</button></div>'; }).join('') + '</div>';
 }
 function vSheet() {
@@ -582,7 +605,7 @@ function vidBody() {
   }
   b += '<label class="btn pri imp" style="margin-top:12px">+ Importer des vidéos<input type="file" id="vfile" accept="video/*" multiple></label><p class="muted small" style="margin:8px 0 14px">Chiffrées sur ton iPhone puis envoyées dans ton espace privé. 50 Mo max par vidéo (environ 1 minute).</p>' +
     '<div class="tabs"><button type="button" data-v="tab" data-id="all" class="' + (V.tab === 'all' ? 'on' : '') + '">Vidéos (' + T.length + ')</button><button type="button" data-v="tab" data-id="pl" class="' + (V.tab === 'pl' ? 'on' : '') + '">Playlists (' + PL.length + ')</button></div>';
-  if (V.tab === 'all') b += (T.length ? '<div class="row" style="margin-bottom:12px"><button type="button" class="grow" data-v="allplay">▶ Tout regarder</button><button type="button" class="grow ghost" data-v="allshuf">Aléatoire</button></div>' : '') + (T.length ? vgrid(T.map(t => t.id), 'all', cur) : '<div class="card empty muted">Aucune vidéo pour l\'instant.</div>');
+  if (V.tab === 'all') b += (T.length && !V.sel ? '<div class="row" style="margin-bottom:12px"><button type="button" class="grow" data-v="allplay">▶ Tout regarder</button><button type="button" class="grow ghost" data-v="allshuf">Aléatoire</button></div>' : '') + selBar('video', T.length) + (T.length ? vgrid(T.map(t => t.id), 'all', cur) : '<div class="card empty muted">Aucune vidéo pour l\'instant.</div>');
   else b += '<form class="card row" id="vplF"><input class="grow" id="vplName" placeholder="Nom de la playlist" maxlength="50" autocomplete="off"><button class="pri" type="submit">Créer</button></form><div class="card list">' + (PL.map(l => '<a class="stu" href="#data" data-v="open" data-id="' + l.id + '"><span class="av">▶</span><span class="grow"><span class="nm">' + esc(lname(l)) + '</span><br><span class="muted small">' + plural(l.item_ids.length, 'vidéo') + '</span></span>›</a>').join('') || '<div class="empty muted">Aucune playlist.</div>') + '</div>';
   return b;
 }
@@ -604,7 +627,8 @@ function loadThumbs() {
   });
 }
 const PIX = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
-function pgrid(ids, ctx) { return '<div class="pgrid">' + ids.map((id, i) => '<button type="button" data-v="pview" data-id="' + i + '" data-ctx="' + ctx + '" aria-label="Voir la photo"><img data-th="' + id + '" src="' + (THUMBS[id] || PIX) + '" alt=""></button>').join('') + '</div>'; }
+function pgrid(ids, ctx) { if (V.sel && ctx === 'all') return '<div class="pgrid">' + ids.map(id => { const on = V.sel.has(id); return '<button type="button" class="psel' + (on ? ' sel' : '') + '" data-v="sel" data-id="' + id + '" aria-pressed="' + on + '"><img data-th="' + id + '" src="' + (THUMBS[id] || PIX) + '" alt=""><span class="chk">' + (on ? '✓' : '') + '</span></button>'; }).join('') + '</div>';
+  return '<div class="pgrid">' + ids.map((id, i) => '<button type="button" data-v="pview" data-id="' + i + '" data-ctx="' + ctx + '" aria-label="Voir la photo"><img data-th="' + id + '" src="' + (THUMBS[id] || PIX) + '" alt=""></button>').join('') + '</div>'; }
 function pViewer() {
   const v = V.view, id = v.ids[v.i], A = v.album ? D.lists.find(a => a.id === v.album) : null, AL = listsOf('album');
   return '<div id="pview" role="dialog" aria-label="Photo"><div class="pvtop"><button type="button" data-v="pclose" aria-label="Fermer">✕</button><span>' + (v.i + 1) + ' / ' + v.ids.length + '</span><button type="button" data-v="pmenu" aria-label="Options">⋯</button></div>' +
@@ -627,7 +651,7 @@ function phoBody() {
   }
   let b = '<label class="btn pri imp">+ Importer des photos<input type="file" id="pfile" accept="image/*" multiple></label><p class="muted small" style="margin:8px 0 14px">Chiffrées sur ton iPhone puis envoyées dans ton espace privé.</p>' +
     '<div class="tabs"><button type="button" data-v="ptab" data-id="all" class="' + (V.ptab === 'all' ? 'on' : '') + '">Photos (' + ph.length + ')</button><button type="button" data-v="ptab" data-id="alb" class="' + (V.ptab === 'alb' ? 'on' : '') + '">Albums (' + AL.length + ')</button></div>';
-  if (V.ptab === 'all') b += ph.length ? pgrid(ph.map(p => p.id), 'all') : '<div class="card empty muted">Aucune photo pour l\'instant.</div>';
+  if (V.ptab === 'all') b += selBar('photo', ph.length) + (ph.length ? pgrid(ph.map(p => p.id), 'all') : '') + (ph.length ? '' : '<div class="card empty muted">Aucune photo pour l\'instant.</div>');
   else b += '<form class="card row" id="palF"><input class="grow" id="palName" placeholder="Nom de l\'album" maxlength="50" autocomplete="off"><button class="pri" type="submit">Créer</button></form><div class="card list">' + (AL.map(a => { const ids = a.item_ids.filter(id => D.media.some(m => m.id === id)); return '<a class="stu" href="#data" data-v="popenalb" data-id="' + a.id + '">' + (ids.length ? '<img class="acov" data-th="' + ids[0] + '" src="' + (THUMBS[ids[0]] || PIX) + '" alt="">' : '<span class="av">🖼</span>') + '<span class="grow"><span class="nm">' + esc(lname(a)) + '</span><br><span class="muted small">' + plural(ids.length, 'photo') + '</span></span>›</a>'; }).join('') || '<div class="empty muted">Aucun album.</div>') + '</div>';
   return b;
 }
@@ -669,8 +693,13 @@ async function addData(kind, files) {
 async function vAct(a, id, b) {
   const PL = listsOf('vplaylist'), L = PL.find(l => l.id === V.open);
   if (a === 'lock') { lockData(); }
-  else if (a === 'sec') { V.sec = id; V.view = null; if (id === 'pho') vid.pause(); }
-  else if (a === 'tab') { V.tab = id; V.menu = null; }
+  else if (a === 'selstart') { V.sel = new Set(); V.selKind = id; V.menu = null; }
+  else if (a === 'sel') { if (V.sel) { V.sel.has(id) ? V.sel.delete(id) : V.sel.add(id); } }
+  else if (a === 'selall') { if (V.sel) { const all = mediaOf(V.selKind).map(m => m.id); V.sel = V.sel.size === all.length ? new Set() : new Set(all); } }
+  else if (a === 'selcancel') V.sel = null;
+  else if (a === 'seldel') { if (!V.sel || !V.sel.size) return; if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = 'Confirmer : supprimer ' + V.sel.size + ' ?'; return; } const ids = [...V.sel]; V.sel = null; await deleteMany(ids); }
+  else if (a === 'sec') { V.sel = null; V.sec = id; V.view = null; if (id === 'pho') vid.pause(); }
+  else if (a === 'tab') { V.tab = id; V.menu = null; V.sel = null; }
   else if (a === 'menu') V.menu = V.menu === id ? null : id;
   else if (a === 'noop') return;
   else if (a === 'vmenu') { V.menu = id; V.menuCtx = b.dataset.ctx; }
@@ -688,7 +717,7 @@ async function vAct(a, id, b) {
   else if (a === 'rmfrom' && L) { L.item_ids = L.item_ids.filter(x => x !== id); saveListItems(L); V.menu = null; }
   else if (a === 'del') { if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = 'Toucher encore pour confirmer'; return; } const m = D.media.find(x => x.id === id); if (m && await deleteMedia(m)) { if (V.queue[V.qi] === id) { vid.pause(); vid.removeAttribute('src'); V.qi = -1; V.queue = []; } toast('Vidéo supprimée'); } V.menu = null; }
   else if (a === 'pldel' && L) { if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = 'Toucher encore pour confirmer'; return; } await deleteList(L); V.open = null; V.tab = 'pl'; }
-  else if (a === 'ptab') V.ptab = id;
+  else if (a === 'ptab') { V.ptab = id; V.sel = null; }
   else if (a === 'popenalb') V.popen = id;
   else if (a === 'pclosealb') { V.popen = null; V.ptab = 'alb'; }
   else if (a === 'pview') { const ids = b.dataset.ctx === 'alb' ? (D.lists.find(x => x.id === V.popen) || { item_ids: [] }).item_ids.filter(x => D.media.some(m => m.id === x)) : mediaOf('photo').map(p => p.id); V.view = { ids, i: +id, album: b.dataset.ctx === 'alb' ? V.popen : null }; V.pmenu = false; document.body.style.overflow = 'hidden'; paintData(); pLoadFull(); return; }

@@ -171,3 +171,10 @@ body.drivemode #toast{bottom:calc(100px + env(safe-area-inset-bottom))}
 .dbar button{flex:1;min-height:64px;font-size:20px;border-radius:16px}
 .dundo{background:#2f3846}
 #updBar{position:fixed;left:12px;right:12px;top:calc(10px + env(safe-area-inset-top));z-index:60;background:var(--y);color:#1f2631;border-radius:14px;min-height:52px;font-weight:800;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+.selbar{position:sticky;top:0;z-index:3;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;margin-bottom:10px}
+.selbar button{min-height:40px;padding:0 12px}
+.psel{position:relative}
+.chk{position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:50%;border:2px solid #fff;background:rgba(0,0,0,.35);color:#1f2631;display:grid;place-items:center;font-weight:900;font-size:16px}
+.sel .chk,.psel.sel .chk{background:var(--y);border-color:var(--y)}
+.vt.sel,.psel.sel{outline:3px solid var(--y);outline-offset:-3px}
+.psel.sel img,.vt.sel img{opacity:.7}
