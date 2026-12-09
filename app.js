@@ -16,7 +16,8 @@ function go(h) { if (location.hash === '#' + h) render(); else location.hash = h
 const MAX_FILE = 50 * 1024 * 1024; // limite par fichier de l'offre gratuite Supabase
 const QUOTA = 1024 * 1024 * 1024;  // 1 Go
 // Fautes éliminatoires permis B (Polynésie) — version simplifiée, sans doublons
-const DEFAULT_ERRORS = [
+// Ancienne liste officielle : n'est plus proposée, sert seulement à afficher les noms dans l'historique des leçons
+const LEGACY_ERRORS = [
   {id:'f1',cat:'Observation',label:"Départ sans contrôle"},
   {id:'f2',cat:'Observation',label:"Contrôles oubliés ou tardifs"},
   {id:'f3',cat:'Observation',label:"Changement de file sans contrôle"},
@@ -99,6 +100,8 @@ async function decBlob(key, blob, type) {
 }
 
 /* ================= Données ================= */
+const DEFAULT_ERRORS = []; // la liste ne contient que les fautes créées par l'utilisateur
+const errLabel = id => { const e = D.errors.find(x => x.id === id) || LEGACY_ERRORS.find(x => x.id === id); return e ? e.label : 'Erreur supprimée'; };
 const D = { students: [], lessons: [], ready: 3, errors: DEFAULT_ERRORS, hist: [], media: [], lists: [], vault: null, loaded: false };
 async function loadAll() {
   const [st, le, se, hi, me, li, va] = await Promise.all([
@@ -110,7 +113,11 @@ async function loadAll() {
     q(sb.from('lists').select('*').order('created_at')),
     q(sb.from('vault').select('*').maybeSingle())]);
   D.students = st; D.lessons = le; D.hist = hi; D.media = me; D.lists = li; D.vault = va;
-  if (se) { D.ready = se.ready_n || 3; if (Array.isArray(se.error_list) && se.error_list.length && se.error_list[0].id !== 'e1') D.errors = se.error_list; }
+  if (se) D.ready = se.ready_n || 3;
+  const raw = se && Array.isArray(se.error_list) ? se.error_list : [];
+  D.errors = raw.filter(e => e.c); // garder seulement les fautes créées par l'utilisateur
+  D.errors.filter(e => e.q).sort((a, b) => a.q - b.q).forEach((e, i) => e.q = i + 1);
+  if (raw.length !== D.errors.length) { try { await q(sb.from('settings').upsert({ user_id: USER.id, ready_n: D.ready, error_list: D.errors })); } catch (e) { console.warn(e); } }
   D.loaded = true;
 }
 const usedBytes = () => D.media.reduce((a, m) => a + (+m.size || 0), 0);
@@ -159,7 +166,7 @@ function list() {
     (D.students.length ? '<input id="q" placeholder="Rechercher un élève…" style="margin-bottom:12px">' : '') +
     '<div class="card list" id="lst">' + (rows || '<div class="empty muted">Aucun élève pour l\'instant.<br>Ajoute ton premier élève ci-dessus.</div>') + '</div>' +
     '<h2>Réglages</h2><div class="card"><label class="row"><span class="grow">Prêt pour l\'examen après combien de leçons d\'affilée sans erreur ?</span><select id="readyN" style="width:90px">' + [1, 2, 3, 4, 5].map(n => '<option' + (n === D.ready ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></label>' +
-    '<a class="btn" href="#fautes" style="width:100%;margin-top:12px">➕ Ajouter une faute à la liste</a><a class="btn" href="#boutons" style="width:100%;margin-top:10px">🚗 Choisir les boutons du mode conduite</a><p class="muted small" style="margin:12px 0 0">Liste des fautes éliminatoires du permis B (Polynésie), en version simplifiée.</p></div>' +
+    '<a class="btn" href="#fautes" style="width:100%;margin-top:12px">➕ Ajouter une faute à la liste</a><a class="btn" href="#boutons" style="width:100%;margin-top:10px">🚗 Choisir les boutons du mode conduite</a><p class="muted small" style="margin:12px 0 0">Ta liste : ' + plural(D.errors.length, 'faute') + ' créée' + (D.errors.length > 1 ? 's' : '') + ' par toi.</p></div>' +
     '<details class="card"><summary style="cursor:pointer;font-weight:700">Importer depuis l\'ancienne super app</summary><p class="small">Dans l\'ancienne super app (dans Claude), ouvre Suivi élèves, touche « Copier mes données », puis colle le texte ici.</p><textarea id="impT" rows="4" placeholder="Colle ici le texte copié"></textarea><button type="button" class="pri" data-a="import" style="margin-top:10px;width:100%">Importer</button></details></main>';
 }
 function detail(st) {
@@ -169,7 +176,9 @@ function detail(st) {
   const totals = {}; L.forEach(l => Object.entries(l.errors || {}).forEach(([k, v]) => totals[k] = (totals[k] || 0) + v));
   let cat = '', rec = '<span class="h">Erreur</span><span class="h" style="text-align:right">Dernière</span><span class="h" style="text-align:right">Total</span>';
   D.errors.forEach(e => { if (e.cat !== cat) { cat = e.cat; rec += '<div class="cat">' + esc(cat) + '</div>'; } const t = totals[e.id] || 0, lv = last ? ((last.errors || {})[e.id] || 0) : 0; rec += '<span' + (t ? '' : ' class="z"') + '>' + esc(e.label) + '</span><span class="n' + (lv ? '' : ' z') + '">' + lv + '</span><span class="n' + (t ? '' : ' z') + '">' + t + '</span>'; });
-  const hist = L.slice().reverse().map(l => { const t = tot(l); const det = Object.entries(l.errors || {}).map(([k, v]) => { const e = D.errors.find(x => x.id === k); return esc(e ? e.label : 'Erreur supprimée') + (v > 1 ? ' ×' + v : ''); }).join(', ');
+  const extra = Object.keys(totals).filter(k => !D.errors.some(e => e.id === k));
+  if (extra.length) { rec += '<div class="cat">Anciennes fautes</div>'; extra.forEach(k => { const t = totals[k], lv = last ? ((last.errors || {})[k] || 0) : 0; rec += '<span>' + esc(errLabel(k)) + '</span><span class="n' + (lv ? '' : ' z') + '">' + lv + '</span><span class="n">' + t + '</span>'; }); }
+  const hist = L.slice().reverse().map(l => { const t = tot(l); const det = Object.entries(l.errors || {}).map(([k, v]) => { return esc(errLabel(k)) + (v > 1 ? ' ×' + v : ''); }).join(', ');
     return '<div class="les"><span class="dt">' + fdate(l.date) + '</span><span class="grow"><b>' + (t ? plural(t, 'erreur') : 'Aucune erreur ✓') + '</b>' + (det ? '<br><span class="small muted">' + det + '</span>' : '') + (l.note ? '<br><span class="small">' + esc(l.note) + '</span>' : '') + '</span><button class="ghost small" data-a="dell" data-id="' + l.id + '" aria-label="Supprimer la leçon">✕</button></div>'; }).join('');
   return '<header class="road"><a class="back" href="#suivi">‹ Élèves</a><h1>' + esc(st.name) + '</h1>' + (st.phone ? '<p>' + esc(st.phone) + '</p>' : '') + '</header><main>' +
     (st.phone ? '<div class="card row"><span class="grow"><span class="muted small">Téléphone</span><br><b>' + esc(st.phone) + '</b></span><a class="btn" href="tel:' + esc(telHref(st.phone)) + '">📞 Appeler</a><a class="btn ghost" style="background:transparent;color:var(--ink);border:1px solid var(--line)" href="sms:' + esc(telHref(st.phone)) + '">💬 SMS</a></div>' : '') +
@@ -217,7 +226,7 @@ function faultsView() {
     '<label class="row" style="gap:8px"><input type="checkbox" id="fQuick" style="width:24px;min-height:24px"><span>Ajouter aussi aux boutons du mode conduite</span></label>' +
     '<button class="pri" type="submit">Ajouter à la liste</button></form>' +
     '<h2>Mes fautes ajoutées</h2><div class="card">' + (mine.length ? mine.map(e => '<div class="les"><span class="grow"><b>' + esc(e.label) + '</b><br><span class="small muted">' + esc(e.cat) + '</span></span><button type="button" class="ghost small" data-a="fdel" data-id="' + e.id + '" aria-label="Supprimer">✕</button></div>').join('') : '<p class="muted" style="margin:0">Aucune pour l\'instant.</p>') + '</div>' +
-    '<p class="muted small">Seules les fautes que tu as ajoutées peuvent être supprimées. Dans les leçons déjà enregistrées, une faute supprimée s\'affichera comme « Erreur supprimée ».</p></main>';
+    '<p class="muted small">Une faute supprimée reste visible dans les leçons déjà enregistrées.</p></main>';
 }
 function quickView() {
   const pin = pinnedIds(); let cat = '', rows = '';
@@ -228,7 +237,9 @@ function quickView() {
     '<p class="muted small">' + (pin.length ? 'Les boutons apparaissent dans l\'ordre où tu les as choisis (le numéro).' : 'Pour l\'instant, l\'app affiche automatiquement les fautes les plus fréquentes de tes élèves.') + '</p>' + rows + '</main>';
 }
 async function saveQuick() { try { await q(sb.from('settings').upsert({ user_id: USER.id, ready_n: D.ready, error_list: D.errors })); } catch (e) { fail(e, 'Choix non enregistré'); } }
+const emptyErrors = back => '<div class="card empty"><p><b>Ta liste de fautes est vide.</b></p><p class="muted">Ajoute d\'abord les fautes que tu veux suivre.</p><a class="btn pri" href="#fautes">➕ Ajouter une faute</a></div>';
 function driveView(st) {
+  if (!D.errors.length) return '<div class="drive"><div class="dhead"><a class="back" href="#eleve-' + st.id + '">‹ Quitter</a><b class="grow">' + esc(st.name) + '</b></div>' + emptyErrors() + '</div>';
   const d = getDraft(st); if (!d.start) { d.start = Date.now(); saveDraft(); }
   const top = topErrors(), t = tot({ errors: d.err });
   let more = '';
@@ -241,6 +252,7 @@ function driveView(st) {
     '<div class="dbar"><button type="button" class="dundo" data-a="dundo"' + (d.log.length ? '' : ' disabled') + '>↶ Annuler</button><button type="button" class="pri" data-a="dend">Terminer</button></div></div>';
 }
 function lessonView(st) {
+  if (!D.errors.length) return '<header class="road"><a class="back" href="#eleve-' + st.id + '">‹ ' + esc(st.name) + '</a><h1>Nouvelle leçon</h1></header><main>' + emptyErrors() + '</main>';
   getDraft(st);
   let cat = '', h = '';
   D.errors.forEach(e => { if (e.cat !== cat) { cat = e.cat; h += '<h2 style="font-size:16px;margin:16px 0 8px">' + esc(cat) + '</h2>'; } const c = draft.err[e.id] || 0;
