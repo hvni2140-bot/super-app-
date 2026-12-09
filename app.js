@@ -351,6 +351,9 @@ async function xhrUpload(path, blob, type, onp) {
   });
 }
 async function uploadMedia(kind, f, label, thumbBlob) {
+  BUSY++; try { return await uploadMediaInner(kind, f, label, thumbBlob); } finally { BUSY--; }
+}
+async function uploadMediaInner(kind, f, label, thumbBlob) {
   if (f.size > MAX_FILE - 1048576) { toast('« ' + baseName(f) + ' » fait ' + mo(f.size) + ' : c\'est plus que la limite de 50 Mo. Fichier ignoré.', 8000); return null; }
   if (usedBytes() + f.size > QUOTA) { toast('Espace plein (1 Go)', 6000); return null; }
   const secret = kind !== 'music', id = crypto.randomUUID(), path = USER.id + '/' + kind + '/' + id;
@@ -789,6 +792,26 @@ document.addEventListener('keydown', e => {
   if (V.view && location.hash === '#data') { if (e.key === 'ArrowRight') pStep(1); else if (e.key === 'ArrowLeft') pStep(-1); else if (e.key === 'Escape') { V.view = null; document.body.style.overflow = ''; paintData(); } }
 });
 window.addEventListener('hashchange', render);
+
+/* ================= Mise à jour automatique ================= */
+let BUSY = 0, updReady = false;
+function safeToReload() {
+  const h = location.hash.slice(1);
+  return !BUSY && au.paused && vid.paused && !h.startsWith('conduite-') && !h.startsWith('lecon-') && !V.view && !document.querySelector('input:focus,textarea:focus');
+}
+async function checkUpdate() {
+  if (!window.APP_VERSION) return;
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.json()).v;
+    if (v && v !== window.APP_VERSION) {
+      if (safeToReload()) { location.reload(); return; }
+      if (!updReady) { updReady = true; const b = document.createElement('button'); b.id = 'updBar'; b.type = 'button'; b.textContent = '✨ Nouvelle version disponible : toucher pour mettre à jour'; b.onclick = () => location.reload(); document.body.appendChild(b); }
+    }
+  } catch (e) {}
+}
+setInterval(checkUpdate, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+window.addEventListener('hashchange', () => { if (updReady && safeToReload()) location.reload(); });
 
 /* ================= Démarrage ================= */
 async function onSession(session) {
