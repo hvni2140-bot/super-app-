@@ -178,7 +178,11 @@ body.drivemode #toast{bottom:calc(100px + env(safe-area-inset-bottom))}
 .sel .chk,.psel.sel .chk{background:var(--y);border-color:var(--y)}
 .vt.sel,.psel.sel{outline:3px solid var(--y);outline-offset:-3px}
 .psel.sel img,.vt.sel img{opacity:.7}
-.dgrid.dense .dt{min-height:84px;font-size:17px}
-.dgrid.dense2 .dt{min-height:70px;font-size:16px;padding:10px 12px}
+.dgrid.dense,.dgrid.dense2{gap:6px}
+.dgrid.dense .dt{min-height:max(60px,calc((100dvh - 250px) / 6 - 6px));font-size:16px;padding:8px 10px;border-radius:14px}
+.dgrid.dense2 .dt{min-height:max(52px,calc((100dvh - 250px) / 8 - 6px));font-size:14.5px;line-height:1.15;padding:6px 10px;border-radius:12px}
+.dgrid.dense .dt span,.dgrid.dense2 .dt span{padding-right:26px}
+.dgrid.dense2 .dt b,.dgrid.dense .dt b{top:5px;right:6px;width:26px;min-width:26px;height:26px;font-size:14px}
 .dgrid.dense2 .dt b,.dgrid.dense .dt b{width:30px;min-width:30px;height:30px;font-size:16px}
 .dhead .back{white-space:nowrap}
+.drive .dtot{margin:2px 0 8px;font-size:22px}
