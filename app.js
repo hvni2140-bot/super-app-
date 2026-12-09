@@ -15,12 +15,55 @@ function go(h) { if (location.hash === '#' + h) render(); else location.hash = h
 
 const MAX_FILE = 50 * 1024 * 1024; // limite par fichier de l'offre gratuite Supabase
 const QUOTA = 1024 * 1024 * 1024;  // 1 Go
+// Fautes éliminatoires permis B (Polynésie) — version simplifiée, sans doublons
 const DEFAULT_ERRORS = [
-  {id:'e1',cat:'Priorités',label:'Refus de priorité'},{id:'e2',cat:'Priorités',label:'Arrêt au stop mal marqué'},
-  {id:'e3',cat:'Observation',label:'Rétroviseurs non contrôlés'},{id:'e4',cat:'Observation',label:'Angle mort oublié'},
-  {id:'e5',cat:'Vitesse',label:'Vitesse excessive'},{id:'e6',cat:'Vitesse',label:'Vitesse trop lente / hésitation'},
-  {id:'e7',cat:'Signalisation',label:'Clignotant oublié'},{id:'e8',cat:'Signalisation',label:'Feu ou panneau non respecté'},
-  {id:'e9',cat:'Maniement',label:'Calage du moteur'},{id:'e10',cat:'Maniement',label:'Mauvaise position sur la voie'}];
+  {id:'f1',cat:'Observation',label:"Départ sans contrôle"},
+  {id:'f2',cat:'Observation',label:"Contrôles oubliés ou tardifs"},
+  {id:'f3',cat:'Observation',label:"Changement de file sans contrôle"},
+  {id:'f4',cat:'Observation',label:"Angle mort / regard direct oublié"},
+  {id:'f5',cat:'Priorités',label:"Refus de priorité"},
+  {id:'f6',cat:'Priorités',label:"Abus de priorité"},
+  {id:'f7',cat:'Priorités',label:"Piéton non laissé passer"},
+  {id:'f8',cat:'Priorités',label:"Feu, stop ou panneau non respecté"},
+  {id:'f9',cat:'Vitesse',label:"Excès de vitesse (+ de 60 km/h)"},
+  {id:'f10',cat:'Vitesse',label:"Trop vite en approche d'un stop / feu"},
+  {id:'f11',cat:'Vitesse',label:"Trop vite dans l'intersection"},
+  {id:'f12',cat:'Vitesse',label:"Allure inadaptée (trop lent / trop vite)"},
+  {id:'f13',cat:'Vitesse',label:"Mauvaise vitesse engagée (rapport)"},
+  {id:'f14',cat:'Vitesse',label:"Hésitation sans raison"},
+  {id:'f15',cat:'Vitesse',label:"Arrêt sans raison (dangereux)"},
+  {id:'f16',cat:'Distances',label:"Trop près du véhicule devant"},
+  {id:'f17',cat:'Distances',label:"Pas assez d'espace sur le côté"},
+  {id:'f18',cat:'Distances',label:"Arrêt qui déborde sur le carrefour"},
+  {id:'f19',cat:'Trajectoire',label:"Écart de direction non maîtrisé"},
+  {id:'f20',cat:'Trajectoire',label:"Trop à gauche sur la route"},
+  {id:'f21',cat:'Trajectoire',label:"Ligne continue touchée ou franchie"},
+  {id:'f22',cat:'Trajectoire',label:"Axe central franchi"},
+  {id:'f23',cat:'Trajectoire',label:"Reste sur la voie de gauche"},
+  {id:'f24',cat:'Trajectoire',label:"Mauvais placement / présélection"},
+  {id:'f25',cat:'Trajectoire',label:"Mauvaise voie dans le rond-point"},
+  {id:'f26',cat:'Trajectoire',label:"Voie à contresens"},
+  {id:'f27',cat:'Trajectoire',label:"Voie de décélération prise trop tard"},
+  {id:'f28',cat:'Trajectoire',label:"Trottoir touché ou monté"},
+  {id:'f29',cat:'Trajectoire',label:"Sortie de route / risque de sortie"},
+  {id:'f30',cat:'Intersection',label:"S'engage sans pouvoir dégager"},
+  {id:'f31',cat:'Intersection',label:"Bloque la circulation"},
+  {id:'f32',cat:'Changement de direction',label:"Tourne du mauvais côté"},
+  {id:'f33',cat:'Changement de direction',label:"Clignotant du mauvais côté"},
+  {id:'f34',cat:'Dépassement',label:"Ne dépasse pas quand il faut"},
+  {id:'f35',cat:'Dépassement',label:"Se rabat trop tôt (queue de poisson)"},
+  {id:'f36',cat:'Dépassement',label:"Ne peut pas se rabattre"},
+  {id:'f37',cat:'Dépassement',label:"Dépasse alors qu'il va être dépassé"},
+  {id:'f38',cat:'Dépassement',label:"Dépasse un véhicule qui tourne à gauche"},
+  {id:'f39',cat:'Dépassement',label:"Dépasse par la droite (interdit)"},
+  {id:'f40',cat:'Dépassement',label:"Accélère quand on le dépasse"},
+  {id:'f41',cat:'Véhicule',label:"Ceinture oubliée"},
+  {id:'f42',cat:'Véhicule',label:"Calages répétés / recule"},
+  {id:'f43',cat:'Véhicule',label:"Commandes de bord inconnues"},
+  {id:'f44',cat:'Véhicule',label:"Confusion pédales / embrayage mal géré"},
+  {id:'f45',cat:'Véhicule',label:"Gestes brusques au volant ou aux pédales"},
+  {id:'f46',cat:'Manœuvre',label:"Manœuvre impossible"},
+  {id:'f47',cat:'Manœuvre',label:"Risque de collision"}];
 
 /* ================= Supabase ================= */
 const configured = window.SUPABASE_URL && !/COLLE_ICI/.test(window.SUPABASE_URL) && window.supabase;
@@ -67,7 +110,7 @@ async function loadAll() {
     q(sb.from('lists').select('*').order('created_at')),
     q(sb.from('vault').select('*').maybeSingle())]);
   D.students = st; D.lessons = le; D.hist = hi; D.media = me; D.lists = li; D.vault = va;
-  if (se) { D.ready = se.ready_n || 3; if (Array.isArray(se.error_list) && se.error_list.length) D.errors = se.error_list; }
+  if (se) { D.ready = se.ready_n || 3; if (Array.isArray(se.error_list) && se.error_list.length && se.error_list[0].id !== 'e1') D.errors = se.error_list; }
   D.loaded = true;
 }
 const usedBytes = () => D.media.reduce((a, m) => a + (+m.size || 0), 0);
@@ -115,7 +158,7 @@ function list() {
     (D.students.length ? '<input id="q" placeholder="Rechercher un élève…" style="margin-bottom:12px">' : '') +
     '<div class="card list" id="lst">' + (rows || '<div class="empty muted">Aucun élève pour l\'instant.<br>Ajoute ton premier élève ci-dessus.</div>') + '</div>' +
     '<h2>Réglages</h2><div class="card"><label class="row"><span class="grow">Prêt pour l\'examen après combien de leçons d\'affilée sans erreur ?</span><select id="readyN" style="width:90px">' + [1, 2, 3, 4, 5].map(n => '<option' + (n === D.ready ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></label>' +
-    '<p class="muted small" style="margin:12px 0 0">La liste d\'erreurs est un exemple, à remplacer par ta vraie liste.</p></div>' +
+    '<p class="muted small" style="margin:12px 0 0">Liste des fautes éliminatoires du permis B (Polynésie), en version simplifiée.</p></div>' +
     '<details class="card"><summary style="cursor:pointer;font-weight:700">Importer depuis l\'ancienne super app</summary><p class="small">Dans l\'ancienne super app (dans Claude), ouvre Suivi élèves, touche « Copier mes données », puis colle le texte ici.</p><textarea id="impT" rows="4" placeholder="Colle ici le texte copié"></textarea><button type="button" class="pri" data-a="import" style="margin-top:10px;width:100%">Importer</button></details></main>';
 }
 function detail(st) {
