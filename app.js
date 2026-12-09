@@ -189,6 +189,7 @@ function hasDraft(st) { try { const d = JSON.parse(localStorage.getItem(DKEY) ||
 function clearDraft() { draft = null; try { localStorage.removeItem(DKEY); } catch (e) {} }
 
 /* ---- Mode conduite : gros boutons, un appui = +1 ---- */
+const MAXQ = 16; // nombre maximum de boutons rapides choisis
 const DRIVE_DEFAULT = ['f5', 'f8', 'f2', 'f16', 'f21', 'f19', 'f12', 'f33'];
 let driveMore = false, driveTimer = null, wakeLock = null, lastTap = null, actx = null;
 function pinnedIds() { return D.errors.filter(e => e.q).sort((a, b) => a.q - b.q).map(e => e.id); }
@@ -210,8 +211,8 @@ function quickView() {
   const pin = pinnedIds(); let cat = '', rows = '';
   D.errors.forEach(e => { if (e.cat !== cat) { cat = e.cat; rows += '<div class="cat" style="margin:14px 0 6px">' + esc(cat) + '</div>'; }
     const on = pin.includes(e.id); rows += '<button type="button" class="qrow' + (on ? ' on' : '') + '" data-a="qtog" data-id="' + e.id + '"><span class="qbox">' + (on ? pin.indexOf(e.id) + 1 : '') + '</span><span class="grow">' + esc(e.label) + '</span></button>'; });
-  return '<header class="road"><a class="back" href="#" data-a="goback">‹ Retour</a><h1>Boutons rapides</h1><p>Choisis jusqu\'à 8 fautes pour les gros boutons du mode conduite</p></header><main>' +
-    '<div class="card row" style="position:sticky;top:0;z-index:2"><b class="grow">' + pin.length + ' / 8 choisies</b><button type="button" class="ghost" data-a="qauto"' + (pin.length ? '' : ' disabled') + '>Choix automatique</button></div>' +
+  return '<header class="road"><a class="back" href="#" data-a="goback">‹ Retour</a><h1>Boutons rapides</h1><p>Choisis jusqu\'à ' + MAXQ + ' fautes pour les gros boutons du mode conduite</p></header><main>' +
+    '<div class="card row" style="position:sticky;top:0;z-index:2"><b class="grow">' + pin.length + ' / ' + MAXQ + ' choisies</b><button type="button" class="ghost" data-a="qauto"' + (pin.length ? '' : ' disabled') + '>Choix automatique</button></div>' +
     '<p class="muted small">' + (pin.length ? 'Les boutons apparaissent dans l\'ordre où tu les as choisis (le numéro).' : 'Pour l\'instant, l\'app affiche automatiquement les fautes les plus fréquentes de tes élèves.') + '</p>' + rows + '</main>';
 }
 async function saveQuick() { try { await q(sb.from('settings').upsert({ user_id: USER.id, ready_n: D.ready, error_list: D.errors })); } catch (e) { fail(e, 'Choix non enregistré'); } }
@@ -222,7 +223,7 @@ function driveView(st) {
   if (driveMore) { let cat = ''; D.errors.filter(e => !top.includes(e.id)).forEach(e => { if (e.cat !== cat) { cat = e.cat; more += '<div class="dcat">' + esc(cat) + '</div>'; } more += dtile(e.id, false); }); }
   return '<div class="drive"><div class="dhead"><a class="back" href="#eleve-' + st.id + '">‹ Quitter</a><b class="grow">' + esc(st.name) + '</b><span id="dtime">' + dtime() + '</span><a class="dedit" href="#boutons" aria-label="Modifier les boutons">✎</a></div>' +
     '<div class="dtot">' + (t ? plural(t, 'faute') : 'Aucune faute') + '</div>' +
-    '<div class="dgrid">' + top.map(id => dtile(id, true)).join('') + '</div>' +
+    '<div class="dgrid' + (top.length > 12 ? ' dense2' : top.length > 8 ? ' dense' : '') + '">' + top.map(id => dtile(id, true)).join('') + '</div>' +
     '<button type="button" class="dmore" data-a="dmore">' + (driveMore ? '▲ Masquer les autres fautes' : '▼ Autres fautes (' + (D.errors.length - top.length) + ')') + '</button>' +
     (driveMore ? '<div class="dgrid small">' + more + '</div>' : '') +
     '<div class="dbar"><button type="button" class="dundo" data-a="dundo"' + (d.log.length ? '' : ' disabled') + '>↶ Annuler</button><button type="button" class="pri" data-a="dend">Terminer</button></div></div>';
@@ -788,7 +789,7 @@ root.addEventListener('click', async e => {
     if (a === 'goback') { e.preventDefault(); if (history.length > 1) history.back(); else go('suivi'); return; }
     if (a === 'qtog') { const er = D.errors.find(x => x.id === id); if (!er) return; const pin = pinnedIds();
       if (er.q) { delete er.q; pinnedIds().forEach((pid, i) => D.errors.find(x => x.id === pid).q = i + 1); }
-      else { if (pin.length >= 8) { toast('8 maximum : retire d\'abord une faute'); return; } er.q = pin.length + 1; }
+      else { if (pin.length >= MAXQ) { toast(MAXQ + ' maximum : retire d\'abord une faute'); return; } er.q = pin.length + 1; }
       const y = scrollY; render(); scrollTo(0, y); saveQuick(); return; }
     if (a === 'qauto') { D.errors.forEach(x => delete x.q); render(); saveQuick(); toast('Choix automatique rétabli'); return; }
     if (a === 'dtap') { draft.err[id] = (draft.err[id] || 0) + 1; draft.log.push(id); lastTap = id; saveDraft(); beep(); const y = scrollY; render(); scrollTo(0, y); setTimeout(() => { lastTap = null; }, 400); return; }
