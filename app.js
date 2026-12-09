@@ -9,7 +9,7 @@ const today = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d
 const MOIS = ['janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.'];
 const fdate = s => { const [y, m, d] = String(s).slice(0, 10).split('-').map(Number); return d + ' ' + MOIS[m - 1] + ' ' + y; };
 const plural = (n, w, ws) => n + ' ' + (n > 1 ? (ws || w + 's') : w);
-const mo = b => (b / 1048576).toFixed(b < 10485760 ? 1 : 0).replace('.', ',') + ' Mo';
+const mo = b => b < 1048576 ? Math.max(1, Math.round(b / 1024)) + ' Ko' : (b / 1048576).toFixed(b < 10485760 ? 1 : 0).replace('.', ',') + ' Mo';
 function toast(m, ms) { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), ms || 2400); }
 function go(h) { if (location.hash === '#' + h) render(); else location.hash = h; }
 
@@ -243,14 +243,27 @@ async function decryptNames() {
   await Promise.all(D.media.filter(m => m.encrypted && !NAMES[m.id]).map(async m => NAMES[m.id] = await decStr(VKEY, m.name)));
   await Promise.all(D.lists.filter(l => l.kind !== 'mplaylist' && !NAMES['l' + l.id]).map(async l => NAMES['l' + l.id] = await decStr(VKEY, l.name)));
 }
+async function xhrUpload(path, blob, type, onp) {
+  const { data } = await sb.auth.getSession(); const tok = data.session && data.session.access_token;
+  const url = window.SUPABASE_URL.replace(/\/+$/, '') + '/storage/v1/object/' + BUCKET + '/' + path.split('/').map(encodeURIComponent).join('/');
+  return new Promise((res, rej) => {
+    const x = new XMLHttpRequest(); x.open('POST', url);
+    x.setRequestHeader('Authorization', 'Bearer ' + tok); x.setRequestHeader('apikey', window.SUPABASE_ANON_KEY);
+    x.setRequestHeader('Content-Type', type); x.setRequestHeader('x-upsert', 'false');
+    x.upload.onprogress = e => { if (e.lengthComputable && onp) onp(e.loaded, e.total); };
+    x.onload = () => { if (x.status >= 200 && x.status < 300) res(); else { let m = 'erreur ' + x.status; try { m = JSON.parse(x.responseText).message || m; } catch (e) {} rej(new Error(m)); } };
+    x.onerror = () => rej(new Error('connexion perdue pendant l\'envoi'));
+    x.send(blob);
+  });
+}
 async function uploadMedia(kind, f, label, thumbBlob) {
-  if (f.size > MAX_FILE) { toast('« ' + f.name + ' » dépasse 50 Mo, fichier ignoré', 6000); return null; }
+  if (f.size > MAX_FILE - 1048576) { toast('« ' + baseName(f) + ' » fait ' + mo(f.size) + ' : c\'est plus que la limite de 50 Mo. Fichier ignoré.', 8000); return null; }
   if (usedBytes() + f.size > QUOTA) { toast('Espace plein (1 Go)', 6000); return null; }
   const secret = kind !== 'music', id = crypto.randomUUID(), path = USER.id + '/' + kind + '/' + id;
   let body = f, tpath = null;
-  if (secret) { body = await encBlob(VKEY, f, p => toast(label + ' · chiffrement ' + Math.round(p * 100) + ' %', 60000)); }
-  toast(label + ' · envoi…', 120000);
-  await q(sb.storage.from(BUCKET).upload(path, body, { contentType: secret ? 'application/octet-stream' : (f.type || 'audio/mpeg'), upsert: false }));
+  if (secret) { body = await encBlob(VKEY, f, p => toast(label + ' · préparation ' + Math.round(p * 100) + ' %', 600000)); }
+  toast(label + ' · envoi 0 % (' + mo(body.size) + ')', 600000);
+  await xhrUpload(path, body, secret ? 'application/octet-stream' : (f.type || 'audio/mpeg'), (l, t) => toast(label + ' · envoi ' + Math.round(l / t * 100) + ' % (' + mo(l) + ' / ' + mo(t) + ')', 600000));
   if (thumbBlob) { tpath = path + '_t'; await q(sb.storage.from(BUCKET).upload(tpath, await encBlob(VKEY, thumbBlob), { contentType: 'application/octet-stream' })); }
   const name = baseName(f);
   const row = await q(sb.from('media').insert({ id, kind, name: secret ? await encStr(VKEY, name) : name, path, thumb_path: tpath, mime: f.type || '', size: body.size + (thumbBlob ? thumbBlob.size : 0), encrypted: secret }).select().single());
