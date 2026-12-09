@@ -350,21 +350,22 @@ async function xhrUpload(path, blob, type, onp) {
     x.send(blob);
   });
 }
-async function uploadMedia(kind, f, label, thumbBlob) {
-  BUSY++; try { return await uploadMediaInner(kind, f, label, thumbBlob); } finally { BUSY--; }
+async function uploadMedia(kind, f, label, thumbBlob, key) {
+  BUSY++; try { return await uploadMediaInner(kind, f, label, thumbBlob, key || VKEY); } finally { BUSY--; }
 }
-async function uploadMediaInner(kind, f, label, thumbBlob) {
-  if (f.size > MAX_FILE - 1048576) { toast('« ' + baseName(f) + ' » fait ' + mo(f.size) + ' : c\'est plus que la limite de 50 Mo. Fichier ignoré.', 8000); return null; }
-  if (usedBytes() + f.size > QUOTA) { toast('Espace plein (1 Go)', 6000); return null; }
+async function uploadMediaInner(kind, f, label, thumbBlob, key) {
+  if (f.size > MAX_FILE - 1048576) throw new Error('trop lourde (' + mo(f.size) + ', limite 50 Mo)');
+  if (usedBytes() + f.size > QUOTA) throw new Error('espace plein (1 Go)');
+  if (kind !== 'music' && !key) throw new Error('Data1.0 s\'est verrouillé, réessaie');
   const secret = kind !== 'music', id = crypto.randomUUID(), path = USER.id + '/' + kind + '/' + id;
   let body = f, tpath = null;
-  if (secret) { body = await encBlob(VKEY, f, p => toast(label + ' · préparation ' + Math.round(p * 100) + ' %', 600000)); }
+  if (secret) { body = await encBlob(key, f, p => toast(label + ' · préparation ' + Math.round(p * 100) + ' %', 600000)); }
   toast(label + ' · envoi 0 % (' + mo(body.size) + ')', 600000);
   await xhrUpload(path, body, secret ? 'application/octet-stream' : (f.type || 'audio/mpeg'), (l, t) => toast(label + ' · envoi ' + Math.round(l / t * 100) + ' % (' + mo(l) + ' / ' + mo(t) + ')', 600000));
-  if (thumbBlob) { tpath = path + '_t'; await q(sb.storage.from(BUCKET).upload(tpath, await encBlob(VKEY, thumbBlob), { contentType: 'application/octet-stream' })); }
+  if (thumbBlob) { tpath = path + '_t'; await q(sb.storage.from(BUCKET).upload(tpath, await encBlob(key, thumbBlob), { contentType: 'application/octet-stream' })); }
   const name = baseName(f);
-  const row = await q(sb.from('media').insert({ id, kind, name: secret ? await encStr(VKEY, name) : name, path, thumb_path: tpath, mime: f.type || '', size: body.size + (thumbBlob ? thumbBlob.size : 0), encrypted: secret }).select().single());
-  if (secret) NAMES[row.id] = name;
+  const row = await q(sb.from('media').insert({ id, kind, name: secret ? await encStr(key, name) : name, path, thumb_path: tpath, mime: f.type || '', size: body.size + (thumbBlob ? thumbBlob.size : 0), encrypted: secret }).select().single());
+  if (secret && VKEY) NAMES[row.id] = name;
   D.media.unshift(row); return row;
 }
 async function deleteMedia(m) {
@@ -473,13 +474,14 @@ async function mAct(a, id, b) {
   paintMusic();
 }
 async function addMusic(files) {
-  let n = 0;
+  let n = 0, i = 0; const bad = [];
   for (const f of files) {
-    if (!/^audio\//.test(f.type) && !/\.(mp3|m4a|aac|wav)$/i.test(f.name)) continue;
-    try { if (await uploadMedia('music', f, 'Import ' + (n + 1) + '/' + files.length)) n++; } catch (e) { fail(e, 'Envoi impossible'); }
+    i++;
+    if (!/^audio\//.test(f.type) && !/\.(mp3|m4a|aac|wav)$/i.test(f.name)) { bad.push('« ' + baseName(f) + ' » format non reconnu'); continue; }
+    try { if (await uploadMedia('music', f, 'Import ' + i + '/' + files.length)) n++; } catch (e) { console.error(e); bad.push('« ' + baseName(f) + ' » ' + (e && e.message ? e.message : 'erreur d\'envoi')); }
     paintMusic();
   }
-  toast(n ? plural(n, 'morceau ajouté', 'morceaux ajoutés') : 'Aucun morceau ajouté');
+  importSummary(n, 'morceau ajouté', 'morceaux ajoutés', bad);
 }
 
 /* ================= Data1.0 (vidéos + photos chiffrées) ================= */
@@ -490,7 +492,9 @@ const THUMBS = {}; // id -> object URL (miniatures déchiffrées)
 vid.addEventListener('play', () => { if (!au.paused) au.pause(); }); au.addEventListener('play', () => { if (!vid.paused) vid.pause(); });
 vid.addEventListener('ended', () => { if (V.repeat === 'one') { vid.currentTime = 0; vid.play().catch(() => {}); } else if (V.qi + 1 < V.queue.length) vPlayAt(V.qi + 1); else if (V.repeat === 'all') vPlayAt(0); });
 function lockData() { VKEY = null; V.view = null; vid.pause(); vid.removeAttribute('src'); V.qi = -1; V.queue = []; document.body.style.overflow = ''; for (const k in NAMES) delete NAMES[k]; for (const k in THUMBS) { URL.revokeObjectURL(THUMBS[k]); delete THUMBS[k]; } }
-document.addEventListener('visibilitychange', () => { if (document.hidden && VKEY) { lockData(); if (location.hash === '#data') paintData(true); } });
+let picking = false;
+document.addEventListener('click', e => { if (e.target && /^(vfile|pfile|mfile)$/.test(e.target.id)) { picking = true; const off = () => setTimeout(() => { picking = false; }, 1500); window.addEventListener('focus', off, { once: true }); } }, true);
+document.addEventListener('visibilitychange', () => { if (document.hidden && VKEY && !picking) { lockData(); if (location.hash === '#data') paintData(true); } });
 function lockView() {
   const first = !D.vault;
   return '<header class="road"><a class="back" href="#">‹ Accueil</a><h1>Data1.0</h1><p>' + (first ? 'Choisis ton mot de passe' : 'Coffre chiffré') + '</p></header><main>' +
@@ -641,19 +645,26 @@ function paintData(top) {
   if (location.hash !== '#data') { vid.pause(); return; }
   const y = scrollY; root.innerHTML = dataView(); const box = $('vbox'); if (box) box.appendChild(vid); scrollTo(0, top ? 0 : y); loadThumbs();
 }
+function importSummary(n, w, ws, bad) {
+  const ok = n ? plural(n, w, ws) : 'Rien n\'a été ajouté';
+  if (!bad.length) return toast(ok, 3000);
+  toast(ok + ' · ' + bad.length + ' non ajouté' + (bad.length > 1 ? 's' : '') + ' : ' + bad.join(' ; '), 12000);
+}
 async function addData(kind, files) {
-  let n = 0;
+  const key = VKEY; let n = 0, i = 0; const bad = [];
+  if (!key) { toast('Déverrouille Data1.0 puis réessaie', 5000); return; }
   for (const f of files) {
-    const ok = kind === 'video' ? (/^video\//.test(f.type) || /\.(mp4|mov|m4v)$/i.test(f.name)) : (/^image\//.test(f.type) || /\.(jpe?g|png|gif|webp|heic)$/i.test(f.name));
-    if (!ok) continue;
+    i++;
+    const ok = kind === 'video' ? (/^video\//.test(f.type) || /\.(mp4|mov|m4v|3gp)$/i.test(f.name)) : (/^image\//.test(f.type) || /\.(jpe?g|png|gif|webp|heic)$/i.test(f.name));
+    if (!ok) { bad.push('« ' + baseName(f) + ' » format non reconnu'); continue; }
     try {
       let th = null; try { th = kind === 'photo' ? await makeThumb(f) : await makeVideoThumb(f); } catch (e) {}
-      const row = await uploadMedia(kind, f, (kind === 'photo' ? 'Photo ' : 'Vidéo ') + (n + 1) + '/' + files.length, th);
+      const row = await uploadMedia(kind, f, (kind === 'photo' ? 'Photo ' : 'Vidéo ') + i + '/' + files.length, th, key);
       if (row) { n++; if (th) THUMBS[row.id] = URL.createObjectURL(th); }
-    } catch (e) { fail(e, 'Envoi impossible'); }
+    } catch (e) { console.error(e); bad.push('« ' + baseName(f) + ' » ' + (e && e.message ? e.message : 'erreur d\'envoi')); }
     paintData();
   }
-  toast(n ? plural(n, kind === 'photo' ? 'photo ajoutée' : 'vidéo ajoutée', kind === 'photo' ? 'photos ajoutées' : 'vidéos ajoutées') : 'Rien n\'a été ajouté');
+  importSummary(n, kind === 'photo' ? 'photo ajoutée' : 'vidéo ajoutée', kind === 'photo' ? 'photos ajoutées' : 'vidéos ajoutées', bad);
 }
 async function vAct(a, id, b) {
   const PL = listsOf('vplaylist'), L = PL.find(l => l.id === V.open);
