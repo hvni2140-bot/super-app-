@@ -104,13 +104,14 @@ function home() {
 const lessonsOf = id => D.lessons.filter(l => l.student_id === id);
 const tot = l => Object.values(l.errors || {}).reduce((a, b) => a + b, 0);
 const stu = id => D.students.find(s => s.id === id);
+const telHref = p => String(p || '').replace(/[^+\d]/g, '');
 const initials = n => n.trim().split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
 function stat(st) { const N = D.ready, L = lessonsOf(st.id); let k = 0; for (let i = L.length - 1; i >= 0; i--) { if (tot(L[i]) === 0) k++; else break; } return { streak: Math.min(k, N), ready: k >= N, n: L.length }; }
 function badge(st) { const s = stat(st); if (!s.n) return '<span class="badge b-none">Aucune leçon</span>'; if (s.ready) return '<span class="badge b-go">✓ Prêt pour l\'examen</span>'; return '<span class="badge b-warn">En progrès · ' + s.streak + '/' + D.ready + '</span>'; }
 function list() {
-  const rows = D.students.slice().sort((a, b) => a.name.localeCompare(b.name, 'fr')).map(s => { const k = lessonsOf(s.id).length; return '<a class="stu" href="#eleve-' + s.id + '"><span class="av">' + esc(initials(s.name)) + '</span><span class="grow"><span class="nm">' + esc(s.name) + '</span><br><span class="muted small">' + plural(k, 'leçon') + '</span></span>' + badge(s) + '</a>'; }).join('');
+  const rows = D.students.slice().sort((a, b) => a.name.localeCompare(b.name, 'fr')).map(s => { const k = lessonsOf(s.id).length; return '<a class="stu" href="#eleve-' + s.id + '"><span class="av">' + esc(initials(s.name)) + '</span><span class="grow"><span class="nm">' + esc(s.name) + '</span><br><span class="muted small">' + plural(k, 'leçon') + (s.phone ? ' · ' + esc(s.phone) : '') + '</span></span>' + badge(s) + '</a>'; }).join('');
   return '<header class="road"><a class="back" href="#">‹ Accueil</a><h1>Suivi élèves</h1><p>Touche un élève pour voir son récap</p></header><main>' +
-    '<form class="card row" id="addF"><input class="grow" id="newName" placeholder="Nom de l\'élève" autocomplete="off" maxlength="60"><button class="pri" type="submit">+ Ajouter</button></form>' +
+    '<form class="card row" id="addF"><input class="grow" id="newName" placeholder="Nom de l\'élève" autocomplete="off" maxlength="60"><input class="grow" id="newPhone" type="tel" placeholder="Téléphone (facultatif)" autocomplete="off" maxlength="30"><button class="pri" type="submit">+ Ajouter</button></form>' +
     (D.students.length ? '<input id="q" placeholder="Rechercher un élève…" style="margin-bottom:12px">' : '') +
     '<div class="card list" id="lst">' + (rows || '<div class="empty muted">Aucun élève pour l\'instant.<br>Ajoute ton premier élève ci-dessus.</div>') + '</div>' +
     '<h2>Réglages</h2><div class="card"><label class="row"><span class="grow">Prêt pour l\'examen après combien de leçons d\'affilée sans erreur ?</span><select id="readyN" style="width:90px">' + [1, 2, 3, 4, 5].map(n => '<option' + (n === D.ready ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></label>' +
@@ -126,11 +127,12 @@ function detail(st) {
   D.errors.forEach(e => { if (e.cat !== cat) { cat = e.cat; rec += '<div class="cat">' + esc(cat) + '</div>'; } const t = totals[e.id] || 0, lv = last ? ((last.errors || {})[e.id] || 0) : 0; rec += '<span' + (t ? '' : ' class="z"') + '>' + esc(e.label) + '</span><span class="n' + (lv ? '' : ' z') + '">' + lv + '</span><span class="n' + (t ? '' : ' z') + '">' + t + '</span>'; });
   const hist = L.slice().reverse().map(l => { const t = tot(l); const det = Object.entries(l.errors || {}).map(([k, v]) => { const e = D.errors.find(x => x.id === k); return esc(e ? e.label : 'Erreur supprimée') + (v > 1 ? ' ×' + v : ''); }).join(', ');
     return '<div class="les"><span class="dt">' + fdate(l.date) + '</span><span class="grow"><b>' + (t ? plural(t, 'erreur') : 'Aucune erreur ✓') + '</b>' + (det ? '<br><span class="small muted">' + det + '</span>' : '') + (l.note ? '<br><span class="small">' + esc(l.note) + '</span>' : '') + '</span><button class="ghost small" data-a="dell" data-id="' + l.id + '" aria-label="Supprimer la leçon">✕</button></div>'; }).join('');
-  return '<header class="road"><a class="back" href="#suivi">‹ Élèves</a><h1>' + esc(st.name) + '</h1></header><main>' +
+  return '<header class="road"><a class="back" href="#suivi">‹ Élèves</a><h1>' + esc(st.name) + '</h1>' + (st.phone ? '<p>' + esc(st.phone) + '</p>' : '') + '</header><main>' +
+    (st.phone ? '<div class="card row"><span class="grow"><span class="muted small">Téléphone</span><br><b>' + esc(st.phone) + '</b></span><a class="btn" href="tel:' + esc(telHref(st.phone)) + '">📞 Appeler</a><a class="btn ghost" style="background:transparent;color:var(--ink);border:1px solid var(--line)" href="sms:' + esc(telHref(st.phone)) + '">💬 SMS</a></div>' : '') +
     '<div class="card hero"><div class="light">' + dots + '</div><div class="big">' + big + '</div><div class="stats"><div><span class="muted small">Leçons</span><b>' + s.n + '</b></div><div><span class="muted small">Erreurs dernière</span><b>' + (last ? tot(last) : '–') + '</b></div><div><span class="muted small">Série sans erreur</span><b>' + s.streak + '</b></div></div>' +
     '<a class="btn pri" href="#lecon-' + st.id + '">+ Nouvelle leçon</a></div>' +
     '<h2>Récap des erreurs</h2><div class="card rec">' + rec + '</div><h2>Historique des leçons</h2><div class="card">' + (hist || '<p class="muted" style="margin:0">Aucune leçon enregistrée.</p>') + '</div>' +
-    '<details class="card"><summary style="cursor:pointer;font-weight:700">Modifier l\'élève</summary><form class="row" id="renF" style="margin-top:12px"><input class="grow" id="ren" value="' + esc(st.name) + '" maxlength="60"><button type="submit">Renommer</button></form><button class="danger" data-a="dels" style="margin-top:12px">Supprimer cet élève</button></details></main>';
+    '<details class="card"><summary style="cursor:pointer;font-weight:700">Modifier l\'élève</summary><form id="renF" style="margin-top:12px;display:grid;gap:10px"><label class="small muted" for="ren">Nom</label><input id="ren" value="' + esc(st.name) + '" maxlength="60"><label class="small muted" for="renPhone">Téléphone</label><input id="renPhone" type="tel" value="' + esc(st.phone || '') + '" maxlength="30"><button type="submit">Enregistrer</button></form><button class="danger" data-a="dels" style="margin-top:12px">Supprimer cet élève</button></details></main>';
 }
 let draft = null;
 function lessonView(st) {
@@ -586,8 +588,8 @@ root.addEventListener('submit', async e => {
       else { const r = await q(sb.auth.signUp({ email, password })); if (!r.session) { toast('Compte créé : confirme ton email puis connecte-toi', 8000); authMode = 'in'; render(); } }
       return;
     }
-    if (t === 'addF') { const n = $('newName').value.trim(); if (!n) return; const row = await q(sb.from('students').insert({ name: n }).select().single()); D.students.push(row); toast('Élève ajouté'); go('eleve-' + row.id); return; }
-    if (t === 'renF') { const st = curStudent(), n = $('ren').value.trim(); if (st && n) { await q(sb.from('students').update({ name: n }).eq('id', st.id)); st.name = n; toast('Nom modifié'); render(); } return; }
+    if (t === 'addF') { const n = $('newName').value.trim(), ph = $('newPhone').value.trim(); if (!n) return; const row = await q(sb.from('students').insert({ name: n, phone: ph }).select().single()); D.students.push(row); toast('Élève ajouté'); go('eleve-' + row.id); return; }
+    if (t === 'renF') { const st = curStudent(), n = $('ren').value.trim(), ph = $('renPhone').value.trim(); if (st && n) { await q(sb.from('students').update({ name: n, phone: ph }).eq('id', st.id)); st.name = n; st.phone = ph; toast('Élève modifié'); render(); } return; }
     if (t === 'vUnl') { const p2 = $('vPw2'); unlock($('vPw').value, p2 ? p2.value : ''); return; }
     if (t === 'plF') { const n = $('plName').value.trim(); if (!n) return; const l = await createList('mplaylist', n); M.open = l.id; paintMusic(); return; }
     if (t === 'plRen') { const L = D.lists.find(l => l.id === M.open), n = $('plRenI').value.trim(); if (L && n) { await renameList(L, n); paintMusic(); } return; }

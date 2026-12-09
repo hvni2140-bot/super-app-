@@ -9,8 +9,10 @@ create table if not exists public.students (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users on delete cascade,
   name text not null,
+  phone text not null default '',
   created_at timestamptz not null default now()
 );
+alter table public.students add column if not exists phone text not null default '';
 
 create table if not exists public.lessons (
   id uuid primary key default gen_random_uuid(),
