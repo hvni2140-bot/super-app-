@@ -159,7 +159,7 @@ function list() {
     (D.students.length ? '<input id="q" placeholder="Rechercher un élève…" style="margin-bottom:12px">' : '') +
     '<div class="card list" id="lst">' + (rows || '<div class="empty muted">Aucun élève pour l\'instant.<br>Ajoute ton premier élève ci-dessus.</div>') + '</div>' +
     '<h2>Réglages</h2><div class="card"><label class="row"><span class="grow">Prêt pour l\'examen après combien de leçons d\'affilée sans erreur ?</span><select id="readyN" style="width:90px">' + [1, 2, 3, 4, 5].map(n => '<option' + (n === D.ready ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></label>' +
-    '<a class="btn" href="#boutons" style="width:100%;margin-top:12px">🚗 Choisir les boutons du mode conduite</a><p class="muted small" style="margin:12px 0 0">Liste des fautes éliminatoires du permis B (Polynésie), en version simplifiée.</p></div>' +
+    '<a class="btn" href="#fautes" style="width:100%;margin-top:12px">➕ Ajouter une faute à la liste</a><a class="btn" href="#boutons" style="width:100%;margin-top:10px">🚗 Choisir les boutons du mode conduite</a><p class="muted small" style="margin:12px 0 0">Liste des fautes éliminatoires du permis B (Polynésie), en version simplifiée.</p></div>' +
     '<details class="card"><summary style="cursor:pointer;font-weight:700">Importer depuis l\'ancienne super app</summary><p class="small">Dans l\'ancienne super app (dans Claude), ouvre Suivi élèves, touche « Copier mes données », puis colle le texte ici.</p><textarea id="impT" rows="4" placeholder="Colle ici le texte copié"></textarea><button type="button" class="pri" data-a="import" style="margin-top:10px;width:100%">Importer</button></details></main>';
 }
 function detail(st) {
@@ -207,6 +207,17 @@ function dtime() { const d = draft; if (!d || !d.start) return '0:00'; const s =
 function dtile(id, big) {
   const e = D.errors.find(x => x.id === id); if (!e) return ''; const c = draft.err[id] || 0;
   return '<button type="button" class="dt' + (big ? ' big' : '') + (c ? ' on' : '') + (lastTap === id ? ' flash' : '') + '" data-a="dtap" data-id="' + id + '"><span>' + esc(e.label) + '</span>' + (c ? '<b>' + c + '</b>' : '') + '</button>';
+}
+function faultsView() {
+  const cats = [...new Set(D.errors.map(e => e.cat))], mine = D.errors.filter(e => e.c);
+  return '<header class="road"><a class="back" href="#" data-a="goback">‹ Retour</a><h1>Ajouter une faute</h1><p>' + plural(D.errors.length, 'faute') + ' dans la liste</p></header><main>' +
+    '<form class="card" id="faultF" style="display:grid;gap:10px"><label class="small muted" for="fLabel">Nom de la faute (court, pour la repérer vite)</label><input id="fLabel" maxlength="60" autocomplete="off" placeholder="Ex. : Frein à main oublié" required>' +
+    '<label class="small muted" for="fCat">Catégorie</label><select id="fCat">' + cats.map(c => '<option>' + esc(c) + '</option>').join('') + '<option value="__new">+ Nouvelle catégorie…</option></select>' +
+    '<input id="fNewCat" maxlength="40" placeholder="Nom de la nouvelle catégorie" hidden>' +
+    '<label class="row" style="gap:8px"><input type="checkbox" id="fQuick" style="width:24px;min-height:24px"><span>Ajouter aussi aux boutons du mode conduite</span></label>' +
+    '<button class="pri" type="submit">Ajouter à la liste</button></form>' +
+    '<h2>Mes fautes ajoutées</h2><div class="card">' + (mine.length ? mine.map(e => '<div class="les"><span class="grow"><b>' + esc(e.label) + '</b><br><span class="small muted">' + esc(e.cat) + '</span></span><button type="button" class="ghost small" data-a="fdel" data-id="' + e.id + '" aria-label="Supprimer">✕</button></div>').join('') : '<p class="muted" style="margin:0">Aucune pour l\'instant.</p>') + '</div>' +
+    '<p class="muted small">Seules les fautes que tu as ajoutées peuvent être supprimées. Dans les leçons déjà enregistrées, une faute supprimée s\'affichera comme « Erreur supprimée ».</p></main>';
 }
 function quickView() {
   const pin = pinnedIds(); let cat = '', rows = '';
@@ -747,7 +758,8 @@ function render() {
   if (h === 'musique') { root.innerHTML = musicView(); scrollTo(0, 0); return; }
   if (h === 'calc') { root.innerHTML = calcView(); updCalc(); paintHist(); scrollTo(0, 0); return; }
   let v;
-  if (h === 'boutons') v = quickView();
+  if (h === 'fautes') v = faultsView();
+  else if (h === 'boutons') v = quickView();
   else if (h === 'suivi') v = list();
   else if (h.startsWith('eleve-')) { const st = stu(h.slice(6)); v = st ? detail(st) : list(); }
   else if (h.startsWith('lecon-')) { const st = stu(h.slice(6)); v = st ? lessonView(st) : list(); }
@@ -768,6 +780,15 @@ root.addEventListener('submit', async e => {
       return;
     }
     if (t === 'addF') { const n = $('newName').value.trim(), ph = $('newPhone').value.trim(); if (!n) return; const row = await q(sb.from('students').insert({ name: n, phone: ph }).select().single()); D.students.push(row); toast('Élève ajouté'); go('eleve-' + row.id); return; }
+    if (t === 'faultF') {
+      const label = $('fLabel').value.trim(); let cat = $('fCat').value; if (cat === '__new') cat = $('fNewCat').value.trim();
+      if (!label) return; if (!cat) { toast('Donne un nom à la nouvelle catégorie'); return; }
+      if (D.errors.some(x => x.label.toLowerCase() === label.toLowerCase())) { toast('Cette faute existe déjà'); return; }
+      const er = { id: 'c' + Date.now().toString(36), cat, label, c: true };
+      const pin = pinnedIds(); if ($('fQuick').checked) { if (pin.length >= MAXQ) toast(MAXQ + ' boutons maximum : non ajoutée aux boutons'); else er.q = pin.length + 1; }
+      const i = D.errors.map(x => x.cat).lastIndexOf(cat); if (i >= 0) D.errors.splice(i + 1, 0, er); else D.errors.push(er);
+      await saveQuick(); toast('« ' + label + ' » ajoutée ✓'); render(); return;
+    }
     if (t === 'renF') { const st = curStudent(), n = $('ren').value.trim(), ph = $('renPhone').value.trim(); if (st && n) { await q(sb.from('students').update({ name: n, phone: ph }).eq('id', st.id)); st.name = n; st.phone = ph; toast('Élève modifié'); render(); } return; }
     if (t === 'vUnl') { const p2 = $('vPw2'); unlock($('vPw').value, p2 ? p2.value : ''); return; }
     if (t === 'plF') { const n = $('plName').value.trim(); if (!n) return; const l = await createList('mplaylist', n); M.open = l.id; paintMusic(); return; }
@@ -792,6 +813,8 @@ root.addEventListener('click', async e => {
       if (er.q) { delete er.q; pinnedIds().forEach((pid, i) => D.errors.find(x => x.id === pid).q = i + 1); }
       else { if (pin.length >= MAXQ) { toast(MAXQ + ' maximum : retire d\'abord une faute'); return; } er.q = pin.length + 1; }
       const y = scrollY; render(); scrollTo(0, y); saveQuick(); return; }
+    if (a === 'fdel') { const er = D.errors.find(x => x.id === id); if (!er || !er.c) return; if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = 'Supprimer ?'; b.classList.add('danger'); return; }
+      D.errors = D.errors.filter(x => x.id !== id); pinnedIds().forEach((pid, i) => D.errors.find(x => x.id === pid).q = i + 1); await saveQuick(); toast('Faute supprimée'); render(); return; }
     if (a === 'qauto') { D.errors.forEach(x => delete x.q); render(); saveQuick(); toast('Choix automatique rétabli'); return; }
     if (a === 'dtap') { draft.err[id] = (draft.err[id] || 0) + 1; draft.log.push(id); lastTap = id; saveDraft(); beep(); const y = scrollY; render(); scrollTo(0, y); setTimeout(() => { lastTap = null; }, 400); return; }
     if (a === 'dundo') { const k = draft.log.pop(); if (k && draft.err[k]) { draft.err[k]--; if (!draft.err[k]) delete draft.err[k]; } saveDraft(); toast('Dernière faute annulée'); const y = scrollY; render(); scrollTo(0, y); return; }
@@ -810,6 +833,7 @@ root.addEventListener('input', e => {
 });
 root.addEventListener('change', async e => {
   const t = e.target;
+  if (t.id === 'fCat') { const n = $('fNewCat'); n.hidden = t.value !== '__new'; if (!n.hidden) n.focus(); return; }
   if (t.id === 'readyN') { D.ready = +t.value; try { await q(sb.from('settings').upsert({ user_id: USER.id, ready_n: D.ready, error_list: D.errors })); toast('Réglage enregistré'); } catch (err) { fail(err); } render(); return; }
   if (t.id === 'mfile') { const f = [...t.files]; t.value = ''; if (f.length) addMusic(f); return; }
   if (t.id === 'vfile') { const f = [...t.files]; t.value = ''; if (f.length) addData('video', f); return; }
