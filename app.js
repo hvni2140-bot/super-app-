@@ -118,6 +118,7 @@ const usedBytes = () => D.media.reduce((a, m) => a + (+m.size || 0), 0);
 /* ================= Connexion ================= */
 let authMode = 'in';
 function authView() {
+  if (!window.supabase) return '<header class="road"><h1>Ma super app</h1><p>Connexion impossible</p></header><main><div class="card"><p>Le serveur n\'a pas pu être joint. Vérifie ta connexion Internet, puis réessaie.</p><button type="button" class="pri" style="width:100%" onclick="location.reload()">Réessayer</button></div></main>';
   if (!configured) return '<header class="road"><h1>Ma super app</h1><p>Configuration nécessaire</p></header><main><div class="card"><p>Il manque les clés Supabase dans <b>config.js</b>. Suis le fichier README du dépôt.</p></div></main>';
   return '<header class="road"><h1>Ma super app</h1><p>' + (authMode === 'in' ? 'Connexion' : 'Création du compte') + '</p></header><main><form class="card auth" id="authF">' +
     '<label class="small muted" for="aEmail">Email</label><input type="email" id="aEmail" autocomplete="username" required>' +

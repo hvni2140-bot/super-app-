@@ -21,6 +21,8 @@ window.APP_VERSION = '';
   try { const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }); window.APP_VERSION = (await r.json()).v || ''; } catch (e) {}
   const v = encodeURIComponent(window.APP_VERSION);
   const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'style.css?v=' + v; document.head.appendChild(l);
+  // attendre la bibliothèque Supabase (chargée en parallèle plus bas) avant de lancer l'app
+  for (let i = 0; i < 150 && !window.supabase; i++) await new Promise(r => setTimeout(r, 100));
   for (const f of ['config.js', 'app.js']) await new Promise(r => { const el = document.createElement('script'); el.src = f + '?v=' + v; el.onload = el.onerror = r; document.body.appendChild(el); });
 })();
 </script>
