@@ -512,10 +512,45 @@ async function unlock(pw, pw2) {
     await decryptNames(); toast('Déverrouillé'); paintData(true);
   } catch (e) { fail(e, 'Impossible'); }
 }
+/* grille vidéo + miniatures */
+function vgrid(ids, ctx, cur) {
+  return '<div class="pgrid vgrid">' + ids.map(id => { const m = D.media.find(x => x.id === id); if (!m) return '';
+    return '<div class="vt' + (cur === id ? ' cur' : '') + '"><button type="button" class="vtimg" data-v="play" data-id="' + id + '" data-ctx="' + ctx + '" aria-label="Lire ' + esc(mname(m)) + '">' + (m.thumb_path ? '<img data-th="' + id + '" src="' + (THUMBS[id] || PIX) + '" alt="">' : '') + '<span class="vplay">' + (cur === id ? '♪' : '▶') + '</span><span class="vname">' + esc(mname(m)) + '</span></button><button type="button" class="vtm" data-v="vmenu" data-id="' + id + '" data-ctx="' + ctx + '" aria-label="Options">⋯</button></div>'; }).join('') + '</div>';
+}
+function vSheet() {
+  const m = D.media.find(x => x.id === V.menu); if (!m) { V.menu = null; return ''; }
+  const PL = listsOf('vplaylist'), inPl = V.menuCtx === 'pl';
+  return '<div class="sheet" data-v="mclose"><div class="sheetin" data-v="noop"><b>' + esc(mname(m)) + '</b>' +
+    (inPl ? '<button type="button" class="ghost" data-v="rmfrom" data-id="' + m.id + '">Retirer de la playlist</button>'
+      : '<select data-vsel="addto" data-id="' + m.id + '"><option value="">Ajouter à une playlist…</option>' + (PL.length ? PL.map(l => '<option value="' + l.id + '">' + esc(lname(l)) + '</option>').join('') : '<option disabled>Crée d\'abord une playlist</option>') + '</select>') +
+    '<button type="button" class="danger" data-v="del" data-id="' + m.id + '">Supprimer la vidéo</button><button type="button" class="ghost" data-v="mclose">Annuler</button></div></div>';
+}
+async function makeVideoThumb(blob) {
+  const url = URL.createObjectURL(blob), v = document.createElement('video');
+  v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = 'auto'; v.src = url;
+  const wait = (ev, ms) => new Promise(r => { let done = false; const f = () => { if (!done) { done = true; r(); } }; v.addEventListener(ev, f, { once: true }); setTimeout(f, ms); });
+  try {
+    try { await v.play(); v.pause(); } catch (e) {}
+    if (v.readyState < 2) await wait('loadeddata', 6000);
+    try { v.currentTime = Math.min(0.5, (v.duration || 1) / 2); await wait('seeked', 3000); } catch (e) {}
+    if (!v.videoWidth) return null;
+    const s = Math.min(1, 360 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
+    c.width = Math.round(v.videoWidth * s); c.height = Math.round(v.videoHeight * s); c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    return await new Promise(r => c.toBlob(r, 'image/jpeg', .7));
+  } catch (e) { return null; } finally { v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url); }
+}
+async function addMissingThumb(m, bl) {
+  if (m.thumb_path || !VKEY) return;
+  try { const th = await makeVideoThumb(bl); if (!th) return; const tpath = m.path + '_t', enc = await encBlob(VKEY, th);
+    await q(sb.storage.from(BUCKET).upload(tpath, enc, { contentType: 'application/octet-stream', upsert: true }));
+    await q(sb.from('media').update({ thumb_path: tpath, size: (+m.size || 0) + enc.size }).eq('id', m.id));
+    m.thumb_path = tpath; m.size = (+m.size || 0) + enc.size; THUMBS[m.id] = URL.createObjectURL(th);
+  } catch (e) { console.warn(e); }
+}
 function vPlayAt(i) {
   const id = V.queue[i], m = D.media.find(x => x.id === id); if (!m) return; V.qi = i; vid.pause(); vid.removeAttribute('src'); paintData(true);
   toast('Chargement de la vidéo…', 60000);
-  download(m).then(bl => { if (V.queue[V.qi] !== id) return; if (vUrl) URL.revokeObjectURL(vUrl); vUrl = URL.createObjectURL(bl); vid.src = vUrl; toast('Prêt', 800); vid.play().catch(() => toast('Touche ▶ sur la vidéo pour la lancer', 4000)); }).catch(e => fail(e, 'Vidéo illisible'));
+  download(m).then(bl => { if (V.queue[V.qi] !== id) return; if (vUrl) URL.revokeObjectURL(vUrl); vUrl = URL.createObjectURL(bl); vid.src = vUrl; toast('Prêt', 800); vid.play().catch(() => toast('Touche ▶ sur la vidéo pour la lancer', 4000)); if (!m.thumb_path) setTimeout(() => addMissingThumb(m, bl), 1500); }).catch(e => fail(e, 'Vidéo illisible'));
 }
 function vPlayIds(ids, start, forceShuf) {
   if (!ids.length) return; V.base = ids.slice(); if (forceShuf) V.shuffle = true;
@@ -534,13 +569,13 @@ function vidBody() {
     const ids = L.item_ids.filter(id => D.media.some(m => m.id === id)), rest = T.filter(t => !L.item_ids.includes(t.id));
     return b + '<button type="button" class="ghost" data-v="close" style="margin-top:12px">‹ Playlists</button><h2>' + esc(lname(L)) + '</h2>' +
       '<div class="row" style="margin-bottom:12px"><button type="button" class="pri grow" data-v="plplay"' + (ids.length ? '' : ' disabled') + '>▶ Lecture</button><button type="button" class="grow" data-v="plshuf"' + (ids.length ? '' : ' disabled') + '>Aléatoire</button></div>' +
-      '<div class="card list">' + (ids.map(id => trow(D.media.find(m => m.id === id), 'pl', 'v', cur)).join('') || '<div class="empty muted">Playlist vide.</div>') + '</div>' +
+      (ids.length ? vgrid(ids, 'pl', cur) : '<div class="card empty muted">Playlist vide.</div>') +
       (rest.length ? '<select data-vsel="addtrack"><option value="">+ Ajouter une vidéo…</option>' + rest.map(t => '<option value="' + t.id + '">' + esc(mname(t)) + '</option>').join('') + '</select>' : '') +
       '<details class="card" style="margin-top:14px"><summary style="cursor:pointer;font-weight:700">Modifier la playlist</summary><form class="row" id="vplRen" style="margin-top:12px"><input class="grow" id="vplRenI" value="' + esc(lname(L)) + '" maxlength="50"><button type="submit">Renommer</button></form><button type="button" class="danger" data-v="pldel" style="margin-top:12px">Supprimer la playlist</button></details>';
   }
   b += '<label class="btn pri imp" style="margin-top:12px">+ Importer des vidéos<input type="file" id="vfile" accept="video/*" multiple></label><p class="muted small" style="margin:8px 0 14px">Chiffrées sur ton iPhone puis envoyées dans ton espace privé. 50 Mo max par vidéo (environ 1 minute).</p>' +
     '<div class="tabs"><button type="button" data-v="tab" data-id="all" class="' + (V.tab === 'all' ? 'on' : '') + '">Vidéos (' + T.length + ')</button><button type="button" data-v="tab" data-id="pl" class="' + (V.tab === 'pl' ? 'on' : '') + '">Playlists (' + PL.length + ')</button></div>';
-  if (V.tab === 'all') b += (T.length ? '<div class="row" style="margin-bottom:12px"><button type="button" class="grow" data-v="allplay">▶ Tout regarder</button><button type="button" class="grow ghost" data-v="allshuf">Aléatoire</button></div>' : '') + '<div class="card list">' + (T.map(t => trow(t, 'all', 'v', cur, V.menu, PL, 'Ajouter à une playlist…')).join('') || '<div class="empty muted">Aucune vidéo pour l\'instant.</div>') + '</div>';
+  if (V.tab === 'all') b += (T.length ? '<div class="row" style="margin-bottom:12px"><button type="button" class="grow" data-v="allplay">▶ Tout regarder</button><button type="button" class="grow ghost" data-v="allshuf">Aléatoire</button></div>' : '') + (T.length ? vgrid(T.map(t => t.id), 'all', cur) : '<div class="card empty muted">Aucune vidéo pour l\'instant.</div>');
   else b += '<form class="card row" id="vplF"><input class="grow" id="vplName" placeholder="Nom de la playlist" maxlength="50" autocomplete="off"><button class="pri" type="submit">Créer</button></form><div class="card list">' + (PL.map(l => '<a class="stu" href="#data" data-v="open" data-id="' + l.id + '"><span class="av">▶</span><span class="grow"><span class="nm">' + esc(lname(l)) + '</span><br><span class="muted small">' + plural(l.item_ids.length, 'vidéo') + '</span></span>›</a>').join('') || '<div class="empty muted">Aucune playlist.</div>') + '</div>';
   return b;
 }
@@ -596,6 +631,7 @@ function dataView() {
   b += V.sec === 'pho' ? phoBody() : vidBody();
   b += '<button type="button" class="ghost" data-v="lock" style="width:100%;margin-top:18px">🔒 Verrouiller Data1.0</button>';
   if (V.sec === 'pho' && V.view) b += pViewer();
+  if (V.sec === 'vid' && V.menu) b += vSheet();
   return '<header class="road"><a class="back" href="#">‹ Accueil</a><h1>Data1.0</h1><p>' + plural(n, 'vidéo') + ' · ' + plural(m, 'photo') + '</p></header><main>' + b + '</main>';
 }
 function paintData(top) {
@@ -608,7 +644,7 @@ async function addData(kind, files) {
     const ok = kind === 'video' ? (/^video\//.test(f.type) || /\.(mp4|mov|m4v)$/i.test(f.name)) : (/^image\//.test(f.type) || /\.(jpe?g|png|gif|webp|heic)$/i.test(f.name));
     if (!ok) continue;
     try {
-      let th = null; if (kind === 'photo') { try { th = await makeThumb(f); } catch (e) {} }
+      let th = null; try { th = kind === 'photo' ? await makeThumb(f) : await makeVideoThumb(f); } catch (e) {}
       const row = await uploadMedia(kind, f, (kind === 'photo' ? 'Photo ' : 'Vidéo ') + (n + 1) + '/' + files.length, th);
       if (row) { n++; if (th) THUMBS[row.id] = URL.createObjectURL(th); }
     } catch (e) { fail(e, 'Envoi impossible'); }
@@ -622,6 +658,9 @@ async function vAct(a, id, b) {
   else if (a === 'sec') { V.sec = id; V.view = null; if (id === 'pho') vid.pause(); }
   else if (a === 'tab') { V.tab = id; V.menu = null; }
   else if (a === 'menu') V.menu = V.menu === id ? null : id;
+  else if (a === 'noop') return;
+  else if (a === 'vmenu') { V.menu = id; V.menuCtx = b.dataset.ctx; }
+  else if (a === 'mclose') { V.menu = null; }
   else if (a === 'play') { const ids = b.dataset.ctx === 'pl' && L ? L.item_ids.filter(x => D.media.some(m => m.id === x)) : mediaOf('video').map(t => t.id); vPlayIds(ids, ids.indexOf(id)); return; }
   else if (a === 'allplay' || a === 'allshuf') { if (a === 'allplay') V.shuffle = false; vPlayIds(mediaOf('video').map(t => t.id), a === 'allshuf' ? null : 0, a === 'allshuf'); return; }
   else if ((a === 'plplay' || a === 'plshuf') && L) { if (a === 'plplay') V.shuffle = false; vPlayIds(L.item_ids.filter(x => D.media.some(m => m.id === x)), a === 'plshuf' ? null : 0, a === 'plshuf'); return; }
@@ -632,7 +671,7 @@ async function vAct(a, id, b) {
   else if (a === 'stop') { vid.pause(); vid.removeAttribute('src'); V.qi = -1; V.queue = []; }
   else if (a === 'open') V.open = id;
   else if (a === 'close') { V.open = null; V.tab = 'pl'; }
-  else if (a === 'rmfrom' && L) { L.item_ids = L.item_ids.filter(x => x !== id); saveListItems(L); }
+  else if (a === 'rmfrom' && L) { L.item_ids = L.item_ids.filter(x => x !== id); saveListItems(L); V.menu = null; }
   else if (a === 'del') { if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = 'Toucher encore pour confirmer'; return; } const m = D.media.find(x => x.id === id); if (m && await deleteMedia(m)) { if (V.queue[V.qi] === id) { vid.pause(); vid.removeAttribute('src'); V.qi = -1; V.queue = []; } toast('Vidéo supprimée'); } V.menu = null; }
   else if (a === 'pldel' && L) { if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = 'Toucher encore pour confirmer'; return; } await deleteList(L); V.open = null; V.tab = 'pl'; }
   else if (a === 'ptab') V.ptab = id;
