@@ -158,7 +158,7 @@ function list() {
     (D.students.length ? '<input id="q" placeholder="Rechercher un élève…" style="margin-bottom:12px">' : '') +
     '<div class="card list" id="lst">' + (rows || '<div class="empty muted">Aucun élève pour l\'instant.<br>Ajoute ton premier élève ci-dessus.</div>') + '</div>' +
     '<h2>Réglages</h2><div class="card"><label class="row"><span class="grow">Prêt pour l\'examen après combien de leçons d\'affilée sans erreur ?</span><select id="readyN" style="width:90px">' + [1, 2, 3, 4, 5].map(n => '<option' + (n === D.ready ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></label>' +
-    '<p class="muted small" style="margin:12px 0 0">Liste des fautes éliminatoires du permis B (Polynésie), en version simplifiée.</p></div>' +
+    '<a class="btn" href="#boutons" style="width:100%;margin-top:12px">🚗 Choisir les boutons du mode conduite</a><p class="muted small" style="margin:12px 0 0">Liste des fautes éliminatoires du permis B (Polynésie), en version simplifiée.</p></div>' +
     '<details class="card"><summary style="cursor:pointer;font-weight:700">Importer depuis l\'ancienne super app</summary><p class="small">Dans l\'ancienne super app (dans Claude), ouvre Suivi élèves, touche « Copier mes données », puis colle le texte ici.</p><textarea id="impT" rows="4" placeholder="Colle ici le texte copié"></textarea><button type="button" class="pri" data-a="import" style="margin-top:10px;width:100%">Importer</button></details></main>';
 }
 function detail(st) {
@@ -191,7 +191,9 @@ function clearDraft() { draft = null; try { localStorage.removeItem(DKEY); } cat
 /* ---- Mode conduite : gros boutons, un appui = +1 ---- */
 const DRIVE_DEFAULT = ['f5', 'f8', 'f2', 'f16', 'f21', 'f19', 'f12', 'f33'];
 let driveMore = false, driveTimer = null, wakeLock = null, lastTap = null, actx = null;
+function pinnedIds() { return D.errors.filter(e => e.q).sort((a, b) => a.q - b.q).map(e => e.id); }
 function topErrors() {
+  const pin = pinnedIds(); if (pin.length) return pin;
   const c = {}; D.lessons.forEach(l => Object.entries(l.errors || {}).forEach(([k, v]) => c[k] = (c[k] || 0) + v));
   const ids = D.errors.map(e => e.id), used = Object.keys(c).filter(k => ids.includes(k)).sort((a, b) => c[b] - c[a]);
   const out = used.slice(0, 8); for (const d of DRIVE_DEFAULT.concat(ids)) { if (out.length >= 8) break; if (!out.includes(d) && ids.includes(d)) out.push(d); }
@@ -204,12 +206,21 @@ function dtile(id, big) {
   const e = D.errors.find(x => x.id === id); if (!e) return ''; const c = draft.err[id] || 0;
   return '<button type="button" class="dt' + (big ? ' big' : '') + (c ? ' on' : '') + (lastTap === id ? ' flash' : '') + '" data-a="dtap" data-id="' + id + '"><span>' + esc(e.label) + '</span>' + (c ? '<b>' + c + '</b>' : '') + '</button>';
 }
+function quickView() {
+  const pin = pinnedIds(); let cat = '', rows = '';
+  D.errors.forEach(e => { if (e.cat !== cat) { cat = e.cat; rows += '<div class="cat" style="margin:14px 0 6px">' + esc(cat) + '</div>'; }
+    const on = pin.includes(e.id); rows += '<button type="button" class="qrow' + (on ? ' on' : '') + '" data-a="qtog" data-id="' + e.id + '"><span class="qbox">' + (on ? pin.indexOf(e.id) + 1 : '') + '</span><span class="grow">' + esc(e.label) + '</span></button>'; });
+  return '<header class="road"><a class="back" href="#" data-a="goback">‹ Retour</a><h1>Boutons rapides</h1><p>Choisis jusqu\'à 8 fautes pour les gros boutons du mode conduite</p></header><main>' +
+    '<div class="card row" style="position:sticky;top:0;z-index:2"><b class="grow">' + pin.length + ' / 8 choisies</b><button type="button" class="ghost" data-a="qauto"' + (pin.length ? '' : ' disabled') + '>Choix automatique</button></div>' +
+    '<p class="muted small">' + (pin.length ? 'Les boutons apparaissent dans l\'ordre où tu les as choisis (le numéro).' : 'Pour l\'instant, l\'app affiche automatiquement les fautes les plus fréquentes de tes élèves.') + '</p>' + rows + '</main>';
+}
+async function saveQuick() { try { await q(sb.from('settings').upsert({ user_id: USER.id, ready_n: D.ready, error_list: D.errors })); } catch (e) { fail(e, 'Choix non enregistré'); } }
 function driveView(st) {
   const d = getDraft(st); if (!d.start) { d.start = Date.now(); saveDraft(); }
   const top = topErrors(), t = tot({ errors: d.err });
   let more = '';
   if (driveMore) { let cat = ''; D.errors.filter(e => !top.includes(e.id)).forEach(e => { if (e.cat !== cat) { cat = e.cat; more += '<div class="dcat">' + esc(cat) + '</div>'; } more += dtile(e.id, false); }); }
-  return '<div class="drive"><div class="dhead"><a class="back" href="#eleve-' + st.id + '">‹ Quitter</a><b class="grow">' + esc(st.name) + '</b><span id="dtime">' + dtime() + '</span></div>' +
+  return '<div class="drive"><div class="dhead"><a class="back" href="#eleve-' + st.id + '">‹ Quitter</a><b class="grow">' + esc(st.name) + '</b><span id="dtime">' + dtime() + '</span><a class="dedit" href="#boutons" aria-label="Modifier les boutons">✎</a></div>' +
     '<div class="dtot">' + (t ? plural(t, 'faute') : 'Aucune faute') + '</div>' +
     '<div class="dgrid">' + top.map(id => dtile(id, true)).join('') + '</div>' +
     '<button type="button" class="dmore" data-a="dmore">' + (driveMore ? '▲ Masquer les autres fautes' : '▼ Autres fautes (' + (D.errors.length - top.length) + ')') + '</button>' +
@@ -652,7 +663,8 @@ function render() {
   if (h === 'musique') { root.innerHTML = musicView(); scrollTo(0, 0); return; }
   if (h === 'calc') { root.innerHTML = calcView(); updCalc(); paintHist(); scrollTo(0, 0); return; }
   let v;
-  if (h === 'suivi') v = list();
+  if (h === 'boutons') v = quickView();
+  else if (h === 'suivi') v = list();
   else if (h.startsWith('eleve-')) { const st = stu(h.slice(6)); v = st ? detail(st) : list(); }
   else if (h.startsWith('lecon-')) { const st = stu(h.slice(6)); v = st ? lessonView(st) : list(); }
   else if (h.startsWith('conduite-')) { const st = stu(h.slice(9)); if (st) { document.body.classList.add('drivemode'); root.innerHTML = driveView(st); keepAwake(true); clearInterval(driveTimer); driveTimer = setInterval(() => { const el = $('dtime'); if (el) el.textContent = dtime(); }, 1000); return; } v = list(); }
@@ -691,6 +703,12 @@ root.addEventListener('click', async e => {
     if (a === 'authmode') { authMode = authMode === 'in' ? 'up' : 'in'; render(); return; }
     if (a === 'logout') { await sb.auth.signOut(); return; }
     if (a === 'import') { importOld($('impT').value); return; }
+    if (a === 'goback') { e.preventDefault(); if (history.length > 1) history.back(); else go('suivi'); return; }
+    if (a === 'qtog') { const er = D.errors.find(x => x.id === id); if (!er) return; const pin = pinnedIds();
+      if (er.q) { delete er.q; pinnedIds().forEach((pid, i) => D.errors.find(x => x.id === pid).q = i + 1); }
+      else { if (pin.length >= 8) { toast('8 maximum : retire d\'abord une faute'); return; } er.q = pin.length + 1; }
+      const y = scrollY; render(); scrollTo(0, y); saveQuick(); return; }
+    if (a === 'qauto') { D.errors.forEach(x => delete x.q); render(); saveQuick(); toast('Choix automatique rétabli'); return; }
     if (a === 'dtap') { draft.err[id] = (draft.err[id] || 0) + 1; draft.log.push(id); lastTap = id; saveDraft(); beep(); const y = scrollY; render(); scrollTo(0, y); setTimeout(() => { lastTap = null; }, 400); return; }
     if (a === 'dundo') { const k = draft.log.pop(); if (k && draft.err[k]) { draft.err[k]--; if (!draft.err[k]) delete draft.err[k]; } saveDraft(); toast('Dernière faute annulée'); const y = scrollY; render(); scrollTo(0, y); return; }
     if (a === 'dmore') { driveMore = !driveMore; render(); return; }

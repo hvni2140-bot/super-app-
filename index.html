@@ -151,6 +151,11 @@ body.hasp main{padding-bottom:200px}
 .spin{display:inline-block;width:18px;height:18px;border:3px solid var(--line);border-top-color:var(--y);border-radius:50%;animation:sp 1s linear infinite;vertical-align:middle}
 @keyframes sp{to{transform:rotate(360deg)}}
 /* mode conduite */
+.qrow{display:flex;width:100%;gap:12px;align-items:center;justify-content:flex-start;text-align:left;background:var(--card);color:var(--ink);border:1px solid var(--line);margin-bottom:8px;min-height:52px;font-weight:600}
+.qrow.on{border-color:var(--y);background:color-mix(in srgb,var(--y) 14%,var(--card))}
+.qbox{width:28px;height:28px;flex:none;border-radius:8px;border:2px solid var(--line);display:grid;place-items:center;font-weight:800}
+.qrow.on .qbox{background:var(--y);border-color:var(--y);color:#1f2631}
+.dedit{color:#fff;text-decoration:none;width:44px;height:44px;display:grid;place-items:center;border-radius:12px;background:#1f2631;font-size:20px}
 body.drivemode{background:#0b0e13}
 .drive{min-height:100vh;padding:calc(10px + env(safe-area-inset-top)) 12px calc(100px + env(safe-area-inset-bottom));color:#fff;max-width:720px;margin:0 auto}
 .dhead{display:flex;align-items:center;gap:10px;font-size:18px}
