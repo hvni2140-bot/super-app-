@@ -213,25 +213,35 @@ function topErrors() {
 function beep() { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = 880; g.gain.value = .15; o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + .08); } catch (e) {} if (navigator.vibrate) navigator.vibrate(40); }
 async function keepAwake(on) { try { if (on && 'wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => wakeLock = null); } else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; } } catch (e) {} }
 function dtime() { const d = draft; if (!d || !d.start) return '0:00'; const s = Math.floor((Date.now() - d.start) / 1000); return Math.floor(s / 60) + ':' + pad(s % 60); }
+/* ---- Icônes des fautes ---- */
+const ICONS = ['⚠️','🛑','🚦','🚶','👀','🪞','⚡','🐢','↔️','↪️','🔄','⏩','🛣️','🧱','🅿️','🔙','⚙️','🦶','🛞','📱','💺','💥','🪧','🚗'];
+const ICON_RULES = [['telephone|portable','📱'],['ceinture','💺'],['frein a main','🅿️'],['stop','🛑'],['feu|panneau|signalisation','🚦'],['pieton','🚶'],['priorite','⚠️'],['retro|miroir','🪞'],['controle|angle mort|regard|observ','👀'],['clignot','↔️'],['rond','🔄'],['depass','⏩'],['trop vite|vitesse|exces|rapide','⚡'],['lent|hesit','🐢'],['trottoir','🧱'],['marche arriere|recul','🔙'],['creneau|garer|stationn|manoeuvre','🅿️'],['calage|cale|moteur|rapport|boite','⚙️'],['pedale|embray|accel|frein','🦶'],['volant|trajectoire','🛞'],['ligne|voie|position|placement','🛣️'],['tourne|virage|direction','↪️'],['collision|choc|sortie de route|accident','💥'],['distance|trop pres|espace','↔️']];
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function autoIcon(e) { for (const t of [norm(e.label), norm(e.cat)]) for (const [k, i] of ICON_RULES) if (new RegExp(k).test(t)) return i; return '🚗'; }
+const icon = e => e.icon || autoIcon(e);
+let iconEdit = null;
+function iconPicker(sel, act, id) { return '<div class="ipick">' + ['auto'].concat(ICONS).map(i => '<button type="button" class="' + ((sel || 'auto') === i ? 'on' : '') + '" data-a="' + act + '" data-id="' + (id || '') + '" data-i="' + i + '">' + (i === 'auto' ? 'Auto' : i) + '</button>').join('') + '</div>'; }
 function dtile(id, big) {
   const e = D.errors.find(x => x.id === id); if (!e) return ''; const c = draft.err[id] || 0;
-  return '<button type="button" class="dt' + (big ? ' big' : '') + (c ? ' on' : '') + (lastTap === id ? ' flash' : '') + '" data-a="dtap" data-id="' + id + '"><span>' + esc(e.label) + '</span>' + (c ? '<b>' + c + '</b>' : '') + '</button>';
+  return '<button type="button" class="dt' + (big ? ' big' : '') + (c ? ' on' : '') + (lastTap === id ? ' flash' : '') + '" data-a="dtap" data-id="' + id + '"><i class="dic">' + icon(e) + '</i><span>' + esc(e.label) + '</span>' + (c ? '<b>' + c + '</b>' : '') + '</button>';
 }
+let newIcon = 'auto';
 function faultsView() {
   const cats = [...new Set(D.errors.map(e => e.cat))], mine = D.errors.filter(e => e.c);
   return '<header class="road"><a class="back" href="#" data-a="goback">‹ Retour</a><h1>Ajouter une faute</h1><p>' + plural(D.errors.length, 'faute') + ' dans la liste</p></header><main>' +
     '<form class="card" id="faultF" style="display:grid;gap:10px"><label class="small muted" for="fLabel">Nom de la faute (court, pour la repérer vite)</label><input id="fLabel" maxlength="60" autocomplete="off" placeholder="Ex. : Frein à main oublié" required>' +
-    '<label class="small muted" for="fCat">Catégorie</label><select id="fCat">' + cats.map(c => '<option>' + esc(c) + '</option>').join('') + '<option value="__new">+ Nouvelle catégorie…</option></select>' +
-    '<input id="fNewCat" maxlength="40" placeholder="Nom de la nouvelle catégorie" hidden>' +
-    '<label class="row" style="gap:8px"><input type="checkbox" id="fQuick" style="width:24px;min-height:24px"><span>Ajouter aussi aux boutons du mode conduite</span></label>' +
+    '<label class="small muted" for="fCat">Catégorie</label><select id="fCat">' + cats.map(c => '<option>' + esc(c) + '</option>').join('') + '<option value="__new"' + (cats.length ? '' : ' selected') + '>+ Nouvelle catégorie…</option></select>' +
+    '<input id="fNewCat" maxlength="40" placeholder="Nom de la nouvelle catégorie"' + (cats.length ? ' hidden' : '') + '>' +
+    '<span class="small muted">Icône</span>' + iconPicker(newIcon, 'ficon') +
+    '<label class="row" style="gap:8px;flex-wrap:nowrap"><input type="checkbox" id="fQuick" style="width:24px;min-height:24px"><span>Ajouter aussi aux boutons du mode conduite</span></label>' +
     '<button class="pri" type="submit">Ajouter à la liste</button></form>' +
-    '<h2>Mes fautes ajoutées</h2><div class="card">' + (mine.length ? mine.map(e => '<div class="les"><span class="grow"><b>' + esc(e.label) + '</b><br><span class="small muted">' + esc(e.cat) + '</span></span><button type="button" class="ghost small" data-a="fdel" data-id="' + e.id + '" aria-label="Supprimer">✕</button></div>').join('') : '<p class="muted" style="margin:0">Aucune pour l\'instant.</p>') + '</div>' +
+    '<h2>Mes fautes ajoutées</h2><div class="card">' + (mine.length ? mine.map(e => '<div class="les"><button type="button" class="ghost eicb" data-a="iedit" data-id="' + e.id + '" aria-label="Changer l\'icône">' + icon(e) + '</button><span class="grow"><b>' + esc(e.label) + '</b><br><span class="small muted">' + esc(e.cat) + '</span></span><button type="button" class="ghost small" data-a="fdel" data-id="' + e.id + '" aria-label="Supprimer">✕</button></div>' + (iconEdit === e.id ? iconPicker(e.icon, 'iset', e.id) : '')).join('') : '<p class="muted" style="margin:0">Aucune pour l\'instant.</p>') + '</div>' +
     '<p class="muted small">Une faute supprimée reste visible dans les leçons déjà enregistrées.</p></main>';
 }
 function quickView() {
   const pin = pinnedIds(); let cat = '', rows = '';
   D.errors.forEach(e => { if (e.cat !== cat) { cat = e.cat; rows += '<div class="cat" style="margin:14px 0 6px">' + esc(cat) + '</div>'; }
-    const on = pin.includes(e.id); rows += '<button type="button" class="qrow' + (on ? ' on' : '') + '" data-a="qtog" data-id="' + e.id + '"><span class="qbox">' + (on ? pin.indexOf(e.id) + 1 : '') + '</span><span class="grow">' + esc(e.label) + '</span></button>'; });
+    const on = pin.includes(e.id); rows += '<button type="button" class="qrow' + (on ? ' on' : '') + '" data-a="qtog" data-id="' + e.id + '"><span class="qbox">' + (on ? pin.indexOf(e.id) + 1 : '') + '</span><span class="grow">' + icon(e) + ' ' + esc(e.label) + '</span></button>'; });
   return '<header class="road"><a class="back" href="#" data-a="goback">‹ Retour</a><h1>Boutons rapides</h1><p>Choisis jusqu\'à ' + MAXQ + ' fautes pour les gros boutons du mode conduite</p></header><main>' +
     '<div class="card row" style="position:sticky;top:0;z-index:2"><b class="grow">' + pin.length + ' / ' + MAXQ + ' choisies</b><button type="button" class="ghost" data-a="qauto"' + (pin.length ? '' : ' disabled') + '>Choix automatique</button></div>' +
     '<p class="muted small">' + (pin.length ? 'Les boutons apparaissent dans l\'ordre où tu les as choisis (le numéro).' : 'Pour l\'instant, l\'app affiche automatiquement les fautes les plus fréquentes de tes élèves.') + '</p>' + rows + '</main>';
@@ -256,7 +266,7 @@ function lessonView(st) {
   getDraft(st);
   let cat = '', h = '';
   D.errors.forEach(e => { if (e.cat !== cat) { cat = e.cat; h += '<h2 style="font-size:16px;margin:16px 0 8px">' + esc(cat) + '</h2>'; } const c = draft.err[e.id] || 0;
-    h += '<div class="err' + (c ? ' on' : '') + '"><button type="button" class="lb" data-a="tog" data-id="' + e.id + '">' + esc(e.label) + '</button><span class="cnt"><button type="button" class="ghost" data-a="dec" data-id="' + e.id + '" aria-label="Moins">−</button><output>' + c + '</output><button type="button" class="ghost" data-a="inc" data-id="' + e.id + '" aria-label="Plus">+</button></span></div>'; });
+    h += '<div class="err' + (c ? ' on' : '') + '"><button type="button" class="lb" data-a="tog" data-id="' + e.id + '"><span class="eic">' + icon(e) + '</span>' + esc(e.label) + '</button><span class="cnt"><button type="button" class="ghost" data-a="dec" data-id="' + e.id + '" aria-label="Moins">−</button><output>' + c + '</output><button type="button" class="ghost" data-a="inc" data-id="' + e.id + '" aria-label="Plus">+</button></span></div>'; });
   const t = tot({ errors: draft.err });
   return '<header class="road"><a class="back" href="#eleve-' + st.id + '">‹ ' + esc(st.name) + '</a><h1>Nouvelle leçon</h1><p>Touche une erreur pour la cocher, + / − pour le nombre de fois</p></header><main>' +
     '<div class="card"><label class="small muted">Date de la leçon</label><input type="date" id="ldate" value="' + esc(draft.date) + '"></div>' + h +
@@ -796,7 +806,7 @@ root.addEventListener('submit', async e => {
       const label = $('fLabel').value.trim(); let cat = $('fCat').value; if (cat === '__new') cat = $('fNewCat').value.trim();
       if (!label) return; if (!cat) { toast('Donne un nom à la nouvelle catégorie'); return; }
       if (D.errors.some(x => x.label.toLowerCase() === label.toLowerCase())) { toast('Cette faute existe déjà'); return; }
-      const er = { id: 'c' + Date.now().toString(36), cat, label, c: true };
+      const er = { id: 'c' + Date.now().toString(36), cat, label, c: true }; if (newIcon !== 'auto') er.icon = newIcon; newIcon = 'auto';
       const pin = pinnedIds(); if ($('fQuick').checked) { if (pin.length >= MAXQ) toast(MAXQ + ' boutons maximum : non ajoutée aux boutons'); else er.q = pin.length + 1; }
       const i = D.errors.map(x => x.cat).lastIndexOf(cat); if (i >= 0) D.errors.splice(i + 1, 0, er); else D.errors.push(er);
       await saveQuick(); toast('« ' + label + ' » ajoutée ✓'); render(); return;
@@ -825,6 +835,9 @@ root.addEventListener('click', async e => {
       if (er.q) { delete er.q; pinnedIds().forEach((pid, i) => D.errors.find(x => x.id === pid).q = i + 1); }
       else { if (pin.length >= MAXQ) { toast(MAXQ + ' maximum : retire d\'abord une faute'); return; } er.q = pin.length + 1; }
       const y = scrollY; render(); scrollTo(0, y); saveQuick(); return; }
+    if (a === 'ficon') { newIcon = b.dataset.i; document.querySelectorAll('#faultF .ipick button').forEach(x => x.classList.toggle('on', x === b)); return; }
+    if (a === 'iedit') { iconEdit = iconEdit === id ? null : id; const y = scrollY; render(); scrollTo(0, y); return; }
+    if (a === 'iset') { const er = D.errors.find(x => x.id === id); if (er) { if (b.dataset.i === 'auto') delete er.icon; else er.icon = b.dataset.i; await saveQuick(); } iconEdit = null; const y = scrollY; render(); scrollTo(0, y); return; }
     if (a === 'fdel') { const er = D.errors.find(x => x.id === id); if (!er || !er.c) return; if (!b.dataset.ok) { b.dataset.ok = 1; b.textContent = 'Supprimer ?'; b.classList.add('danger'); return; }
       D.errors = D.errors.filter(x => x.id !== id); pinnedIds().forEach((pid, i) => D.errors.find(x => x.id === pid).q = i + 1); await saveQuick(); toast('Faute supprimée'); render(); return; }
     if (a === 'qauto') { D.errors.forEach(x => delete x.q); render(); saveQuick(); toast('Choix automatique rétabli'); return; }

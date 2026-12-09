@@ -186,3 +186,15 @@ body.drivemode #toast{bottom:calc(100px + env(safe-area-inset-bottom))}
 .dgrid.dense2 .dt b,.dgrid.dense .dt b{width:30px;min-width:30px;height:30px;font-size:16px}
 .dhead .back{white-space:nowrap}
 .drive .dtot{margin:2px 0 8px;font-size:22px}
+.dic{font-style:normal;font-size:30px;line-height:1;position:absolute;top:10px;left:12px}
+.dt{padding-top:44px!important}
+.dgrid.dense .dic{font-size:24px;top:7px;left:10px}.dgrid.dense .dt{padding-top:36px!important}
+.dgrid.dense2 .dic{font-size:20px;top:5px;left:8px}.dgrid.dense2 .dt{padding-top:28px!important}
+.dgrid.small .dic{font-size:22px;top:7px}.dgrid.small .dt{padding-top:34px!important}
+.eic{font-size:22px;margin-right:10px;flex:none}
+.ipick{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:6px;margin:4px 0 8px}
+.ipick button{min-height:44px;padding:0;background:var(--soft);color:var(--ink);border:2px solid var(--line);font-size:22px}
+.ipick button:first-child{font-size:13px}
+.ipick button.on{border-color:var(--y);background:color-mix(in srgb,var(--y) 18%,var(--soft))}
+.eicb{width:48px;padding:0;font-size:24px;flex:none}
+.dt span{overflow-wrap:normal;word-break:normal;-webkit-hyphens:auto;hyphens:auto}
